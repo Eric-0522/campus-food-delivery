@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="hero">
+  <h1>校園美食外送平台</h1>
+  <p class="muted">校園周邊美食，直接送到宿舍、系館與研究室。</p>
+
+  {% if current_user and current_user.role == 'member' %}
+    <p>嗨，{{ current_user.name }}！</p>
+    <p>
+      <a class="btn" href="{{ url_for('member.profile') }}">我的帳號</a>
+      <a class="btn btn-secondary" href="{{ url_for('member.addresses') }}">管理外送地址</a>
+    </p>
+  {% elif not current_user %}
+    <p>
+      <a class="btn" href="{{ url_for('member.login') }}">會員登入</a>
+      <a class="btn btn-secondary" href="{{ url_for('member.register') }}">註冊</a>
+    </p>
+  {% endif %}
+</section>
+{% endblock %}

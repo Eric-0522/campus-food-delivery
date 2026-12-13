@@ -1,0 +1,21 @@
+/* 會員模組（組員 A）專用樣式 */
+
+.auth-page { max-width: 380px; }
+
+.profile-table { max-width: 640px; }
+.profile-table th { width: 110px; }
+
+.page-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.page-head h1 { margin: 0; }
+
+.address-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; margin-bottom: 12px; }
+.address-card.is-default { border-color: #8ce99a; }
+.address-line { font-weight: 600; margin: 4px 0; }
+.danger-link { color: var(--danger); }
+
+.address-form { max-width: 480px; }
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+.danger-zone { margin-top: 40px; max-width: 480px; }
+.danger-zone summary { cursor: pointer; color: var(--danger); font-weight: 600; }
+.danger-zone .form { margin-top: 8px; }

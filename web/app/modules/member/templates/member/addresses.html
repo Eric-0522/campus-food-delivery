@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}外送地址{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('member.static', filename='member.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>外送地址</h1>
+  <a class="btn" href="{{ url_for('member.address_new') }}">＋ 新增地址</a>
+</div>
+
+{% if addresses %}
+<div class="address-list">
+  {% for a in addresses %}
+  <div class="card address-card{% if a.is_default %} is-default{% endif %}">
+    <div class="card-head">
+      <span class="badge badge-muted">{{ a.label }}</span>
+      {% if a.is_default %}<span class="badge badge-ok">預設</span>{% endif %}
+    </div>
+    <p class="address-line">{{ a.full_address }}</p>
+    <p class="small">
+      {{ a.recipient_name }}・{{ a.recipient_phone }}
+      {% if a.delivery_note %}<br><span class="muted">備註：{{ a.delivery_note }}</span>{% endif %}
+    </p>
+    <div class="actions small">
+      <a href="{{ url_for('member.address_edit', address_id=a.address_id) }}">編輯</a>
+      {% if not a.is_default %}
+        <form class="inline-form" method="post"
+              action="{{ url_for('member.address_set_default', address_id=a.address_id) }}">
+          <button class="btn-link" type="submit">設為預設</button>
+        </form>
+      {% endif %}
+      <form class="inline-form" method="post"
+            action="{{ url_for('member.address_delete', address_id=a.address_id) }}"
+            onsubmit="return confirm('確定要刪除這個地址嗎？');">
+        <button class="btn-link danger-link" type="submit">刪除</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+<p class="small muted">刪除預設地址時，最近新增的另一個地址會自動成為預設。</p>
+{% else %}
+<p class="muted">還沒有外送地址，<a href="{{ url_for('member.address_new') }}">新增一個</a>吧。</p>
+{% endif %}
+{% endblock %}

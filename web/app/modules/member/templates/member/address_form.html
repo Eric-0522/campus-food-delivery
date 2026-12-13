@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% set is_edit = address_id is not none %}
+{% block title %}{{ '編輯地址' if is_edit else '新增地址' }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('member.static', filename='member.css') }}">
+{% endblock %}
+
+{% block content %}
+<p class="small"><a href="{{ url_for('member.addresses') }}">← 外送地址</a></p>
+<h1>{{ '編輯地址' if is_edit else '新增地址' }}</h1>
+{% include "member/_errors.html" %}
+
+<form class="form address-form" method="post" novalidate>
+  <label for="label">地址標籤</label>
+  <input id="label" name="label" value="{{ form.label }}" maxlength="20" list="label-options"
+         placeholder="宿舍、系館、家……">
+  <datalist id="label-options">
+    {% for l in labels %}<option value="{{ l }}">{% endfor %}
+  </datalist>
+
+  <label for="recipient_name">收件人姓名</label>
+  <input id="recipient_name" name="recipient_name" value="{{ form.recipient_name }}"
+         maxlength="50" required>
+
+  <label for="recipient_phone">收件人電話</label>
+  <input id="recipient_phone" name="recipient_phone" value="{{ form.recipient_phone }}"
+         inputmode="numeric" pattern="09[0-9]{8}" maxlength="10" required>
+
+  <div class="form-row">
+    <div>
+      <label for="city">縣市</label>
+      <select id="city" name="city" required>
+        <option value="">請選擇</option>
+        {% for c in cities %}
+          <option value="{{ c }}" {% if c == form.city %}selected{% endif %}>{{ c }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="district">行政區</label>
+      <input id="district" name="district" value="{{ form.district }}" maxlength="10"
+             placeholder="大安區" required>
+    </div>
+  </div>
+
+  <label for="street_address">街道地址</label>
+  <input id="street_address" name="street_address" value="{{ form.street_address }}"
+         maxlength="100" placeholder="大學路 100 號" required>
+
+  <label for="building_room">大樓與房號（選填）</label>
+  <input id="building_room" name="building_room" value="{{ form.building_room }}"
+         maxlength="50" placeholder="女一舍 305">
+
+  <label for="delivery_note">配送備註（選填）</label>
+  <input id="delivery_note" name="delivery_note" value="{{ form.delivery_note }}"
+         maxlength="100" placeholder="放宿舍一樓取餐架">
+
+  {% if is_first %}
+    <p class="hint">這是你的第一個地址，會自動設為預設地址。</p>
+  {% elif is_default %}
+    <p class="hint">這是目前的預設地址。</p>
+  {% else %}
+    <label class="checkbox">
+      <input type="checkbox" name="set_default" value="1" {% if set_default %}checked{% endif %}>
+      設為預設地址
+    </label>
+  {% endif %}
+
+  <button class="btn" type="submit">{{ '儲存' if is_edit else '新增地址' }}</button>
+</form>
+{% endblock %}

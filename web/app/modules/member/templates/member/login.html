@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}會員登入{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('member.static', filename='member.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="auth-page">
+  <h1>會員登入</h1>
+  <form class="form" method="post">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" value="{{ email }}" required autofocus
+           autocomplete="email">
+    <label for="password">密碼</label>
+    <input id="password" name="password" type="password" required autocomplete="current-password">
+    <button class="btn" type="submit">登入</button>
+  </form>
+  <p class="small">還沒有帳號？<a href="{{ url_for('member.register') }}">註冊</a></p>
+</div>
+{% endblock %}

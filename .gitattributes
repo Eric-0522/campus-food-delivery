@@ -1,0 +1,10 @@
+# 所有文字檔一律使用 LF 換行，即使在 Windows 上也一樣。
+# 原因：MySQL 的 DELIMITER $$ 遇到 Windows 的 CRLF 會失敗，容器內的腳本也需要 LF。
+* text=auto eol=lf
+
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.pdf  binary

@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 個人設定（.env.example 才要上傳）
+.env
+
+# 作業系統、編輯器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}註冊{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('member.static', filename='member.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="auth-page">
+  <h1>註冊會員</h1>
+  {% include "member/_errors.html" %}
+  <form class="form" method="post" novalidate>
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" value="{{ form.email }}" maxlength="100"
+           required autofocus autocomplete="email">
+    <div class="hint">登入時使用，註冊後不能修改</div>
+
+    <label for="password">密碼</label>
+    <input id="password" name="password" type="password" minlength="8" maxlength="72"
+           required autocomplete="new-password">
+    <div class="hint">至少 8 個字元</div>
+
+    <label for="password_confirm">確認密碼</label>
+    <input id="password_confirm" name="password_confirm" type="password" required
+           autocomplete="new-password">
+
+    <label for="name">姓名</label>
+    <input id="name" name="name" value="{{ form.name }}" maxlength="50" required
+           autocomplete="name">
+
+    <label for="phone">手機</label>
+    <input id="phone" name="phone" value="{{ form.phone }}" inputmode="numeric"
+           pattern="09[0-9]{8}" maxlength="10" placeholder="09xxxxxxxx" required autocomplete="tel">
+
+    <label for="student_id">學號（選填）</label>
+    <input id="student_id" name="student_id" value="{{ form.student_id }}" maxlength="20">
+    <div class="hint">校外人士可以不填</div>
+
+    <button class="btn" type="submit">註冊</button>
+  </form>
+  <p class="small">已經有帳號？<a href="{{ url_for('member.login') }}">登入</a></p>
+</div>
+{% endblock %}
