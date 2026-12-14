@@ -1,0 +1,256 @@
+{% extends "base.html" %}
+
+{% block title %}我的待評價訂單{% endblock %}
+
+{% block content %}
+<link rel="stylesheet"
+      href="{{ url_for('review.static', filename='review.css') }}">
+
+<div class="review-page">
+
+<h1>我的待評價訂單</h1>
+<p>
+    <a href="{{ url_for('.coupons') }}">
+        前往優惠券專區
+    </a>
+</p>
+
+<h2>一、店家評價</h2>
+
+<p>以下是您已完成但尚未評價店家的訂單。</p>
+
+{% for order in orders %}
+
+<div style="background: white;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 15px;">
+
+    <h3>{{ order.store_name }}</h3>
+
+    <p>訂單編號：{{ order.order_id }}</p>
+
+    <p>下單時間：{{ order.created_at }}</p>
+
+    <p>完成時間：{{ order.completed_at }}</p>
+
+    <p>評價狀態：尚未評價</p>
+
+    <hr>
+
+    <form method="POST"
+          action="{{ url_for('.create_store_review',
+                             order_id=order.order_id) }}">
+
+        <input type="hidden"
+               name="csrf_token"
+               value="{{ session.review_csrf_token }}">
+
+        <p><strong>店家評分</strong></p>
+
+        <select name="store_rating" required
+                style="padding: 10px; width: 100%;">
+
+            <option value="">請選擇評分</option>
+            <option value="5">★★★★★ 非常滿意</option>
+            <option value="4">★★★★☆ 滿意</option>
+            <option value="3">★★★☆☆ 普通</option>
+            <option value="2">★★☆☆☆ 不滿意</option>
+            <option value="1">★☆☆☆☆ 非常不滿意</option>
+
+        </select>
+
+        <p><strong>店家評論（選填）</strong></p>
+
+        <textarea
+            name="store_comment"
+            rows="4"
+            placeholder="請分享您的餐點及消費體驗..."
+            style="width: 100%; padding: 10px;"
+        ></textarea>
+
+        <br><br>
+
+        <button type="submit"
+                style="background: #b95125;
+                       color: white;
+                       padding: 12px 24px;
+                       border: none;
+                       border-radius: 6px;
+                       cursor: pointer;">
+
+            送出評價
+
+        </button>
+
+    </form>
+
+</div>
+
+{% else %}
+
+<p>目前沒有待評價的訂單。</p>
+
+{% endfor %}
+<hr>
+
+<h2>二、外送員評價</h2>
+
+<p>以下是已送達但尚未評價外送員的任務。</p>
+
+{% for delivery in deliveries %}
+
+<div style="background: white;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 15px;">
+
+    <h3>{{ delivery.store_name }}</h3>
+
+    <p>訂單編號：{{ delivery.order_id }}</p>
+
+    <p>外送任務編號：{{ delivery.delivery_id }}</p>
+
+    <p>外送員編號：{{ delivery.driver_id }}</p>
+
+    <p>送達時間：{{ delivery.delivered_at }}</p>
+
+    <p>評價狀態：尚未評價</p>
+
+    <hr>
+
+    <form method="POST"
+          action="{{ url_for('.create_driver_review',
+                    delivery_id=delivery.delivery_id) }}">
+
+        <input type="hidden"
+               name="csrf_token"
+               value="{{ session.review_csrf_token }}">
+
+        <p><strong>外送員評分</strong></p>
+
+        <select name="driver_rating" required
+                style="padding: 10px; width: 100%;">
+
+            <option value="">請選擇評分</option>
+            <option value="5">★★★★★ 非常滿意</option>
+            <option value="4">★★★★☆ 滿意</option>
+            <option value="3">★★★☆☆ 普通</option>
+            <option value="2">★★☆☆☆ 不滿意</option>
+            <option value="1">★☆☆☆☆ 非常不滿意</option>
+
+        </select>
+
+        <p><strong>外送員評論（選填）</strong></p>
+
+        <textarea
+            name="driver_comment"
+            rows="4"
+            placeholder="請分享您的外送服務體驗..."
+            style="width: 100%; padding: 10px;"
+        ></textarea>
+
+        <br><br>
+
+        <button type="submit"
+                style="background: #b95125;
+                       color: white;
+                       padding: 12px 24px;
+                       border: none;
+                       border-radius: 6px;
+                       cursor: pointer;">
+
+            送出外送員評價
+
+        </button>
+
+    </form>
+
+</div>
+
+{% else %}
+
+<p>目前沒有待評價的外送任務。</p>
+
+{% endfor %}
+<hr>
+
+<h2>三、我的店家歷史評價</h2>
+
+{% for review in store_reviews %}
+
+<div style="background: white;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 15px;">
+
+    <h3>{{ review.store_name }}</h3>
+
+    <p>訂單編號：{{ review.order_id }}</p>
+
+    <p style="color: #d99b20; font-size: 22px;">
+        {{ '★' * review.store_rating }}
+        {{ '☆' * (5 - review.store_rating) }}
+        {{ review.store_rating }} 分
+    </p>
+
+    <p>
+        店家評論：
+        {{ review.store_comment or '未填寫評論' }}
+    </p>
+
+    <p>評價時間：{{ review.created_at }}</p>
+
+</div>
+
+{% else %}
+
+<p>目前沒有店家評價紀錄。</p>
+
+{% endfor %}
+
+<hr>
+
+<h2>四、我的外送員歷史評價</h2>
+
+{% for review in driver_reviews %}
+
+<div style="background: white;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 15px;">
+
+    <h3>{{ review.driver_name or '外送員' }}</h3>
+
+    <p>店家：{{ review.store_name }}</p>
+
+    <p>訂單編號：{{ review.order_id }}</p>
+
+    <p>外送任務編號：{{ review.delivery_id }}</p>
+
+    <p style="color: #d99b20; font-size: 22px;">
+        {{ '★' * review.driver_rating }}
+        {{ '☆' * (5 - review.driver_rating) }}
+        {{ review.driver_rating }} 分
+    </p>
+
+    <p>
+        外送員評論：
+        {{ review.driver_comment or '未填寫評論' }}
+    </p>
+
+    <p>評價時間：{{ review.created_at }}</p>
+
+</div>
+
+{% else %}
+
+<p>目前沒有外送員評價紀錄。</p>
+
+{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,234 @@
+{% extends "base.html" %}
+
+{% block title %}優惠券專區{% endblock %}
+
+{% block content %}
+<link rel="stylesheet"
+      href="{{ url_for('review.static', filename='review.css') }}">
+
+<div class="review-page">
+
+<h1>優惠券專區</h1>
+
+<p>
+    <a href="{{ url_for('.index') }}">
+        返回我的評價
+    </a>
+</p>
+
+<h2>一、目前可使用的優惠券</h2>
+
+{% for coupon in coupons %}
+
+<div style="background: white;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 15px;">
+
+    <h3>{{ coupon.coupon_name }}</h3>
+
+    <p>
+        優惠代碼：
+        <strong>{{ coupon.coupon_code }}</strong>
+    </p>
+
+    <p>
+        折抵金額：
+        {{ coupon.discount_amount }} 元
+    </p>
+
+    <p>
+        最低消費：
+        {{ coupon.min_order_amount }} 元
+    </p>
+
+    <p>生效時間：{{ coupon.start_at }}</p>
+
+    <p>有效期限至：{{ coupon.end_at }}</p>
+
+</div>
+
+{% else %}
+
+<p>目前沒有可使用的優惠券。</p>
+
+{% endfor %}
+
+<hr>
+
+<h2>二、優惠券折抵試算</h2>
+
+<form method="POST"
+      action="{{ url_for('.coupons') }}">
+
+    <input type="hidden"
+           name="csrf_token"
+           value="{{ session.review_csrf_token }}">
+
+    <p><strong>餐點小計（不含外送費）</strong></p>
+
+    <input type="number"
+           name="subtotal"
+           value="{{ subtotal }}"
+           min="0"
+           step="1"
+           placeholder="請輸入餐點小計"
+           required>
+
+    <p><strong>優惠代碼</strong></p>
+
+    <input type="text"
+           name="coupon_code"
+           value="{{ code }}"
+           maxlength="30"
+           placeholder="例如 FOOD50"
+           required>
+
+    <p>
+        <button type="submit"
+                style="background: #b95125;
+                       color: white;
+                       padding: 12px 24px;
+                       border: none;
+                       border-radius: 6px;
+                       cursor: pointer;">
+            驗證優惠券
+        </button>
+    </p>
+
+</form>
+
+{% if result %}
+
+    {% if result.ok %}
+
+    <div style="background: #e8f5e9;
+                padding: 20px;
+                border-radius: 8px;">
+
+        <h3>{{ result.message }}</h3>
+
+        <p>優惠名稱：{{ result.coupon_name }}</p>
+
+        <p>餐點小計：{{ result.subtotal }} 元</p>
+
+        <p>
+            優惠折抵：
+            -{{ result.discount_amount }} 元
+        </p>
+
+        <hr>
+
+        <h3>
+            折抵後餐點金額：
+            {{ result.net_subtotal }} 元
+        </h3>
+
+    </div>
+
+    {% else %}
+
+    <div style="background: #ffebee;
+                padding: 20px;
+                border-radius: 8px;">
+
+        <strong>{{ result.message }}</strong>
+
+    </div>
+
+    {% endif %}
+
+{% endif %}
+
+<p>此功能僅供優惠券試算，不會建立訂單。</p>
+<hr>
+
+<h2>三、我的優惠券使用統計</h2>
+
+<div style="display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+            margin-bottom: 20px;">
+
+    <div style="background: white;
+                border: 1px solid #ddd;
+                border-radius: 8px;
+                padding: 20px;
+                flex: 1;">
+
+        <p>累積使用次數</p>
+
+        <h2>{{ total_used }} 次</h2>
+
+    </div>
+
+    <div style="background: white;
+                border: 1px solid #ddd;
+                border-radius: 8px;
+                padding: 20px;
+                flex: 1;">
+
+        <p>累積節省金額</p>
+
+        <h2>{{ total_saved }} 元</h2>
+
+    </div>
+
+</div>
+
+{% if usage_stats %}
+
+<table style="width: 100%;
+              border-collapse: collapse;
+              background: white;">
+
+    <thead>
+        <tr style="background: #eeeeee;">
+            <th style="padding: 12px;">優惠代碼</th>
+            <th style="padding: 12px;">優惠名稱</th>
+            <th style="padding: 12px;">使用次數</th>
+            <th style="padding: 12px;">累積折抵</th>
+        </tr>
+    </thead>
+
+    <tbody>
+
+    {% for item in usage_stats %}
+
+        <tr style="border-bottom: 1px solid #ddd;
+                   text-align: center;">
+
+            <td style="padding: 12px;">
+                {{ item.coupon_code }}
+            </td>
+
+            <td style="padding: 12px;">
+                {{ item.coupon_name }}
+            </td>
+
+            <td style="padding: 12px;">
+                {{ item.used_count }} 次
+            </td>
+
+            <td style="padding: 12px;">
+                {{ item.total_discount }} 元
+            </td>
+
+        </tr>
+
+    {% endfor %}
+
+    </tbody>
+
+</table>
+
+{% else %}
+
+<p>目前沒有符合統計條件的優惠券使用紀錄。</p>
+
+{% endif %}
+
+<p>統計範圍：已完成且付款成功的訂單。</p>
+</div>
+{% endblock %}
