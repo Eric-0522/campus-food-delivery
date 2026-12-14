@@ -1,1 +1,137 @@
-/* review 模組專用樣式：只會套用在有引入這個檔案的頁面 */
+/* 組員 E：評價與優惠券模組專用樣式 */
+
+.review-page {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 24px 0;
+    line-height: 1.8;
+    color: #292524;
+}
+
+/* 主標題 */
+.review-page h1 {
+    font-size: 32px;
+    font-weight: 700;
+    margin-bottom: 24px;
+}
+
+/* 區塊標題 */
+.review-page h2 {
+    font-size: 23px;
+    border-left: 5px solid #b95125;
+    padding-left: 12px;
+    margin-top: 30px;
+    margin-bottom: 20px;
+}
+
+.review-page h3 {
+    font-size: 20px;
+    margin-top: 0;
+}
+
+/* 頁面切換連結 */
+.review-page > p > a {
+    display: inline-block;
+    background: #b95125;
+    color: white;
+    padding: 10px 22px;
+    border-radius: 8px;
+    text-decoration: none;
+    transition: 0.2s;
+}
+
+.review-page > p > a:hover {
+    background: #963d1c;
+}
+
+/* 表單輸入框 */
+.review-page input:not([type="hidden"]),
+.review-page select,
+.review-page textarea {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 12px;
+    font-size: 16px;
+    border: 1px solid #d6d3d1;
+    border-radius: 8px;
+    background: white;
+}
+
+.review-page input[type="number"],
+.review-page input[type="text"] {
+    max-width: 480px;
+}
+
+/* 輸入框選取效果 */
+.review-page input:focus,
+.review-page select:focus,
+.review-page textarea:focus {
+    outline: 2px solid #b95125;
+    outline-offset: 2px;
+}
+
+.review-page textarea {
+    resize: vertical;
+}
+
+/* 按鈕 */
+.review-page button {
+    font-size: 16px;
+    font-weight: 600;
+    transition: 0.2s;
+}
+
+.review-page button:hover {
+    filter: brightness(0.9);
+    transform: translateY(-1px);
+}
+
+/* 分隔線 */
+.review-page hr {
+    border: none;
+    border-top: 1px solid #e7e5e4;
+    margin: 30px 0;
+}
+
+/* 統計表格 */
+.review-page table {
+    width: 100%;
+    border-collapse: collapse;
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.review-page th {
+    background: #f3e7df;
+    color: #78350f;
+    font-weight: 600;
+}
+
+.review-page td,
+.review-page th {
+    padding: 14px;
+}
+
+.review-page tbody tr:hover {
+    background: #fff7ed;
+}
+
+/* 手機版排版 */
+@media (max-width: 600px) {
+    .review-page {
+        padding: 12px 0;
+    }
+
+    .review-page h1 {
+        font-size: 26px;
+    }
+
+    .review-page h2 {
+        font-size: 20px;
+    }
+
+    .review-page table {
+        display: block;
+        overflow-x: auto;
+    }
+}/* review 模組專用樣式：只會套用在有引入這個檔案的頁面 */
