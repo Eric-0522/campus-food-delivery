@@ -74,6 +74,7 @@ CREATE TABLE member (
 
 -- ---------------------------------------------------------------------
 -- store（店家）— 組員 B
+-- 店家後台登入：帳號為電話（不可重複），密碼只存 bcrypt 雜湊
 -- ---------------------------------------------------------------------
 CREATE TABLE store (
   store_id             INT UNSIGNED      NOT NULL AUTO_INCREMENT COMMENT '店家編號',
@@ -81,7 +82,8 @@ CREATE TABLE store (
   description          VARCHAR(255)      NULL                    COMMENT '店家簡介',
   store_type           ENUM('rice','noodle','drink','breakfast','snack','dessert','other')
                                          NOT NULL DEFAULT 'other' COMMENT '店家類型',
-  phone                VARCHAR(10)       NOT NULL                COMMENT '市話或手機，只存數字',
+  phone                VARCHAR(10)       NOT NULL                COMMENT '市話或手機，只存數字；同時作為登入帳號',
+  password_hash        VARCHAR(255)      NOT NULL                COMMENT 'bcrypt 雜湊值，不存明碼',
   city                 VARCHAR(10)       NOT NULL                COMMENT '縣市',
   district             VARCHAR(10)       NOT NULL                COMMENT '行政區',
   street_address       VARCHAR(100)      NOT NULL                COMMENT '街道地址；也是外送員取餐地點',
@@ -99,6 +101,7 @@ CREATE TABLE store (
   updated_at           DATETIME          NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
   PRIMARY KEY (store_id),
+  UNIQUE KEY uk_store_phone (phone),
   CONSTRAINT chk_store_phone CHECK (REGEXP_LIKE(phone, '^0[0-9]{8,9}$')),
   CONSTRAINT chk_store_hours CHECK (open_time <> close_time),
   CONSTRAINT chk_store_prep  CHECK (prep_minutes BETWEEN 1 AND 120)
