@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}線上付款{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('order.static', filename='order.css') }}">{% endblock %}
+{% block content %}<nav class="order-nav"><a href="{{ url_for('order.detail', order_id=order.order_id) }}">返回訂單</a> · <a href="{{ url_for('order.index') }}">我的訂單</a></nav>
+<h1>線上付款</h1><section class="order-card"><h2>訂單 #{{ order.order_id }} · {{ order.store_name }}</h2><p>{{ methods[order.payment_method] }} · {{ payment_labels[order.payment_status] }}</p><p class="order-total">NT$ {{ order.total_amount }}</p><small class="muted">測試環境 · 不會實際扣款</small>
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="attempt" value="{{ order.transaction_no or '' }}">
+<button class="btn btn-primary" name="action" value="pay">{% if order.payment_status == 'failed' %}重新付款{% else %}確認付款{% endif %}</button></form></section>{% endblock %}
