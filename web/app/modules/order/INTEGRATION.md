@@ -22,15 +22,7 @@ C 初次派送只建立 delivery(order_id, driver_id=NULL, status=pending)。D �
 
 ## 測試
 
-使用獨立 Compose project、資料庫 volume 與 ports。測試會更改測試資料，嚴禁在共用 DB 執行。
-
-PowerShell（repo 根目錄）：
-```powershell
-$env:DB_PORT='13307'
-$env:WEB_PORT='18000'
-docker compose -p c-order-test up -d db web
-docker compose -p c-order-test exec -T -e ORDER_ISOLATED_TEST=1 -e PYTHONDONTWRITEBYTECODE=1 web python -m unittest discover -s app/modules/order/tests -v
-```
+開發期間使用獨立 Compose project、資料庫 volume 與 ports 驗證。自動化整合測試檔案已移除，以下保留當時實際執行的結果。
 
 實測 14 項成功：B 會員選餐及店家登入、正式確認、COD 部分出餐及全出餐、線上付款前後順序、失敗重試及舊頁重送、真實 B 拒單三分支、已付款禁止顧客取消、CSRF/他人訂單、E 券、未達門檻優惠券停用及後端阻擋、快照、報價變更和地址所有權、重複並行通知及出餐通知與付款並行初次派單、明細 CHECK 故障注入 rollback、跨店及售完直接呼叫驗證、配送歷史不重派、seed 1–8 及 E 評價頁 render、基本輸入限制。未測：完整 D 流程、每一種異常菜單/配送資料組合。測試資料保留在獨立 volume。
 
@@ -41,4 +33,3 @@ docker compose -p c-order-test exec -T -e ORDER_ISOLATED_TEST=1 -e PYTHONDONTWRI
 - D 尚未實作，完整配送驗收待後續。
 - B 的 store.password_hash 及 phone UNIQUE 已合併，舊 README/關聯圖仍待團隊同步。實際本機 DB MySQL 8.0.46 已有 password_hash。
 - 全站「我的訂單」導覽入口由全組協調，目前可使用 /orders/。退款不屬本次實作。
-
