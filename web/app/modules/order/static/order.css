@@ -1,1 +1,11 @@
-/* order 模組專用樣式：只會套用在有引入這個檔案的頁面 */
+.order-card { background: white; border: 1px solid #ddd; border-radius: 12px; padding: 1.25rem; margin: 1rem 0; }
+.order-nav { margin: 1rem 0; }
+.order-row { display:flex; justify-content:space-between; gap:1rem; padding:.7rem 0; border-bottom:1px solid #eee; }
+.order-row small { display:block; color:#666; }
+.order-total { font-size:1.25rem; color:var(--primary); font-weight:bold; }
+.order-address { display:block; margin:.75rem 0; }
+.order-warning { color:#9a4c00; background:#fff3de; padding:1rem; border-radius:8px; }
+.order-card form { margin-top:1rem; }
+.order-coupon-hint { display:block; margin-top:.4rem; color:#666; }
+#order-coupon { max-width:100%; }
+#order-coupon option:disabled { color:#777; }

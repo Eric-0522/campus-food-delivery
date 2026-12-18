@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}確認結帳{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('order.static', filename='order.css') }}">{% endblock %}
+{% block content %}
+<nav class="order-nav"><a href="{{ url_for('store.store_menu', store_id=store.store_id) }}">返回菜單</a> · <a href="{{ url_for('order.index') }}">我的訂單</a></nav>
+<h1>確認結帳</h1>
+<section class="order-card"><h2>{{ store.name }}</h2>
+{% for line in lines %}<div class="order-row"><span>{{ line.name }} × {{ line.quantity }}{% if line.note %}<small>{{ line.note }}</small>{% endif %}</span><strong>NT$ {{ line.price * line.quantity }}</strong></div>{% endfor %}
+<div class="order-row">餐點小計 <strong>NT$ {{ subtotal }}</strong></div>
+<div class="order-row">外送費 <strong>NT$ {{ store.delivery_fee }}</strong></div>
+<div class="order-row">優惠折抵 <strong id="order-discount">− NT$ {{ discount }}</strong></div>
+<div class="order-row order-total">應付金額 <strong id="order-total" data-base="{{ subtotal + store.delivery_fee }}">NT$ {{ subtotal - discount + store.delivery_fee }}</strong></div></section>
+<form method="post" action="{{ url_for('order.checkout') }}" class="order-card">
+<input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="draft" value="{{ draft }}">
+<h2>配送地址</h2>
+{% for a in addresses %}<label class="order-address"><input type="radio" name="address_id" value="{{ a.address_id }}" {% if selected == a.address_id or (selected is none and loop.first) %}checked{% endif %} required> {{ a.label }} — {{ a.recipient_name }} {{ a.recipient_phone }}<br>{{ a.delivery_address }} {{ a.delivery_note or '' }}</label>{% endfor %}
+<a href="{{ url_for('member.addresses') }}">管理地址</a>
+<h2>優惠券</h2><label for="order-coupon">選擇優惠券</label>
+<select id="order-coupon" name="coupon_code">
+<option value="" data-discount="0">不使用優惠券</option>
+{% for coupon in coupons %}
+<option value="{{ coupon.coupon_code }}" data-discount="{{ coupon.discount_amount if coupon.eligible else 0 }}"{% if not coupon.eligible %} disabled{% elif code == coupon.coupon_code %} selected{% endif %}>{{ coupon.coupon_name }}（折抵 NT$ {{ coupon.discount_amount if coupon.eligible else coupon.face_amount }}{% if not coupon.eligible %}，餐點滿 NT$ {{ coupon.min_order_amount }} 才可使用{% endif %}）</option>
+{% endfor %}
+</select> <a href="{{ url_for('review.coupons') }}" target="_blank" rel="noopener">查看優惠券</a>
+{% if coupons %}<small class="order-coupon-hint">優惠券門檻以餐點小計計算。</small>{% endif %}
+<h2>付款方式</h2>
+{% for key,label in methods.items() %}<label class="order-address"><input type="radio" name="payment_method" value="{{ key }}" {% if method == key %}checked{% endif %}> {{ label }}</label>{% endfor %}
+<button class="btn btn-primary" type="submit" name="action" value="confirm">正式送出訂單</button>
+</form>
+<script src="{{ url_for('order.static', filename='checkout.js') }}" defer></script>
+{% endblock %}
