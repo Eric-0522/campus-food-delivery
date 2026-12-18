@@ -1,0 +1,60 @@
+{% extends "store/admin/_layout.html" %}
+{% from "store/_macros.html" import money with context %}
+{% set active_page = "stats" %}
+{% block title %}營收統計{% endblock %}
+
+{% block admin_content %}
+<h1>營收統計</h1>
+
+<nav class="order-tabs">
+  {% for key, value in periods.items() %}
+    <a href="{{ url_for('store.admin_stats', period=key) }}"
+       {% if key == period %}class="active" aria-current="page"{% endif %}>{{ value[0] }}</a>
+  {% endfor %}
+</nav>
+
+<div class="card-grid stat-cards">
+  <section class="card">
+    <div class="small muted">營收（餐點小計）</div>
+    <strong class="stat-number">{{ money(revenue.revenue) }}</strong>
+  </section>
+  <section class="card">
+    <div class="small muted">完成訂單</div>
+    <strong class="stat-number">{{ revenue.completed_orders }} 筆</strong>
+  </section>
+  <section class="card">
+    <div class="small muted">平均每筆</div>
+    <strong class="stat-number">
+      {%- if revenue.completed_orders -%}
+        {{ money((revenue.revenue / revenue.completed_orders)|round|int) }}
+      {%- else -%}—{%- endif -%}
+    </strong>
+  </section>
+</div>
+<p class="small muted">
+  只計算已完成的訂單，依完成時間歸入期間；營收以餐點小計計算，不扣優惠券折抵、不含外送費。
+</p>
+
+<h2>熱銷前 3 名</h2>
+{% if top_items %}
+<div class="table-wrap">
+  <table class="table">
+    <thead>
+      <tr><th>名次</th><th>品項</th><th class="num">售出份數</th><th class="num">銷售額</th></tr>
+    </thead>
+    <tbody>
+      {% for t in top_items %}
+      <tr>
+        <td>第 {{ t.ranking }} 名</td>
+        <td>{{ t.item_name }}</td>
+        <td class="num">{{ t.total_quantity }}</td>
+        <td class="num">{{ money(t.total_sales) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+  <p class="muted">這段期間還沒有已完成的訂單。</p>
+{% endif %}
+{% endblock %}

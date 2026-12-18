@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}店家登入{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('store.static', filename='store.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="auth-page">
+  <h1>店家登入</h1>
+  <p class="muted small">登入店家後台，管理菜單與訂單。</p>
+  <form class="form" method="post">
+    {% include "store/_csrf.html" %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <label for="phone">店家電話</label>
+    <input id="phone" name="phone" value="{{ phone }}" inputmode="tel" maxlength="20"
+           placeholder="0223630001" required autofocus autocomplete="username">
+    <div class="hint">店家登記的市話或手機，可以含連字號</div>
+    <label for="password">密碼</label>
+    <input id="password" name="password" type="password" required autocomplete="current-password">
+    <button class="btn" type="submit">登入</button>
+  </form>
+  <p class="small muted">要點餐的顧客請改用<a href="{{ url_for('member.login') }}">會員登入</a>。</p>
+</div>
+{% endblock %}

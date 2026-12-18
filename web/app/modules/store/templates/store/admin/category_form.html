@@ -1,0 +1,29 @@
+{% extends "store/admin/_layout.html" %}
+{% set active_page = "menu" %}
+{% set is_edit = category_id is not none %}
+{% block title %}{{ '編輯分類' if is_edit else '新增分類' }}{% endblock %}
+
+{% block admin_content %}
+<p class="small"><a href="{{ url_for('store.admin_menu') }}">← 菜單管理</a></p>
+<h1>{{ '編輯分類' if is_edit else '新增分類' }}</h1>
+{% include "store/_errors.html" %}
+
+<form class="form" method="post" novalidate>
+  {% include "store/_csrf.html" %}
+  <label for="name">分類名稱</label>
+  <input id="name" name="name" value="{{ form.name }}" maxlength="30" required autofocus
+         placeholder="主餐、湯品、飲料……">
+
+  <label for="sort_order">排序</label>
+  <input id="sort_order" name="sort_order" value="{{ form.sort_order }}" inputmode="numeric"
+         maxlength="4">
+  <div class="hint">數字小的排在菜單前面</div>
+
+  <label class="checkbox">
+    <input type="checkbox" name="is_visible" value="1" {% if is_visible %}checked{% endif %}>
+    顯示在菜單上
+  </label>
+
+  <button class="btn" type="submit">{{ '儲存' if is_edit else '新增分類' }}</button>
+</form>
+{% endblock %}

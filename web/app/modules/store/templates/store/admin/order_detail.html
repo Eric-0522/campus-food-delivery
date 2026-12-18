@@ -1,0 +1,128 @@
+{% extends "store/admin/_layout.html" %}
+{% from "store/_macros.html" import money with context %}
+{% set active_page = "orders" %}
+{% block title %}訂單 #{{ order.order_id }}{% endblock %}
+
+{# 出餐按鈕：action 是 add（+1）、remove（−1）、all（全部出餐） #}
+{% macro prepared_button(order_id, line, action, label, enabled, aria_label) %}
+<form class="inline-form" method="post"
+      action="{{ url_for('store.admin_order_prepared', order_id=order_id, line_no=line.line_no) }}">
+  <input type="hidden" name="csrf_token" value="{{ store_csrf_token() }}">
+  <input type="hidden" name="action" value="{{ action }}">
+  <button class="btn btn-small{% if action != 'all' %} btn-secondary{% endif %}" type="submit"
+          aria-label="{{ aria_label }}"{% if not enabled %} disabled{% endif %}>{{ label }}</button>
+</form>
+{% endmacro %}
+
+{% block admin_content %}
+<p class="back-link small"><a href="{{ url_for('store.admin_orders') }}">← 回訂單列表</a></p>
+
+<div class="page-head">
+  <h1>訂單 #{{ order.order_id }}</h1>
+  {% if order.status == "completed" %}
+    <span class="badge badge-ok">已完成</span>
+  {% elif order.status == "cancelled" %}
+    <span class="badge badge-muted">已取消</span>
+  {% else %}
+    <span class="badge">進行中</span>
+  {% endif %}
+</div>
+
+<ul class="stat-list order-meta">
+  <li><span>下單時間</span><strong>{{ order.created_at.strftime("%Y-%m-%d %H:%M") }}</strong></li>
+  {% if order.completed_at %}
+    <li><span>完成時間</span><strong>{{ order.completed_at.strftime("%Y-%m-%d %H:%M") }}</strong></li>
+  {% endif %}
+  {% if order.cancelled_at %}
+    <li><span>取消時間</span><strong>{{ order.cancelled_at.strftime("%Y-%m-%d %H:%M") }}</strong></li>
+  {% endif %}
+  <li>
+    <span>付款</span>
+    <strong>{{ PAYMENT_METHODS[order.payment_method] }}・{{ PAYMENT_STATUSES[order.payment_status] }}</strong>
+  </li>
+  {% if order.status != "cancelled" %}
+    <li><span>外送</span><strong>{{ DELIVERY_STATUSES[order.delivery_status] }}</strong></li>
+  {% endif %}
+</ul>
+
+<h2>
+  餐點
+  <span class="muted small order-progress">
+    已出餐 {{ prepared }}／{{ total_quantity }} 份
+    {% if prepared == total_quantity %}<span class="badge badge-ok">已全部出餐</span>{% endif %}
+  </span>
+</h2>
+{% if is_active and not can_decrease %}
+  <p class="small muted">已經派出外送任務，已出餐數量只能增加、不能減少。</p>
+{% endif %}
+
+<div class="table-wrap">
+  <table class="table order-lines">
+    <thead>
+      <tr>
+        <th>餐點</th><th>備註</th><th class="num">數量</th><th class="num">已出餐</th>
+        {% if is_active %}<th>出餐</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for line in lines %}
+      {% set done = line.prepared_quantity == line.quantity %}
+      <tr class="{{ 'line-done' if done }}">
+        <td>
+          <strong>{{ line.item_name_snapshot }}</strong>
+          <div class="small muted">{{ money(line.unit_price) }}</div>
+        </td>
+        <td class="line-note{{ ' is-empty' if not line.note }}" data-label="備註">{{ line.note or "" }}</td>
+        <td class="num" data-label="數量">{{ line.quantity }}</td>
+        <td class="num" data-label="已出餐">
+          {{ line.prepared_quantity }}
+          {% if done %}<div><span class="badge badge-ok">已出齊</span></div>{% endif %}
+        </td>
+        {% if is_active %}
+        <td>
+          <div class="prep-actions">
+            {{ prepared_button(order.order_id, line, "remove", "−1",
+                               can_decrease and line.prepared_quantity > 0,
+                               line.item_name_snapshot ~ " 已出餐數量減 1") }}
+            {{ prepared_button(order.order_id, line, "add", "+1", not done,
+                               line.item_name_snapshot ~ " 已出餐數量加 1") }}
+            {{ prepared_button(order.order_id, line, "all", "全部出餐", not done,
+                               line.item_name_snapshot ~ " 全部出餐") }}
+          </div>
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="order-bottom">
+  <section class="card order-amount">
+    <ul class="stat-list">
+      <li><span>餐點小計</span><strong>{{ money(subtotal) }}</strong></li>
+      {% if order.discount_amount %}
+        <li><span>優惠券折抵</span><strong>−{{ money(order.discount_amount) }}</strong></li>
+      {% endif %}
+      <li><span>外送費</span><strong>{{ money(order.delivery_fee) }}</strong></li>
+      <li><span>應付總額</span><strong>{{ money(total) }}</strong></li>
+    </ul>
+  </section>
+
+  {% if is_active %}
+  <section class="card reject-card">
+    <div class="card-head"><h3>拒單</h3></div>
+    {% if can_reject %}
+      <p class="small muted">還沒開始出餐前可以拒單。拒單後這筆訂單會取消，無法復原。</p>
+      <form method="post" action="{{ url_for('store.admin_order_reject', order_id=order.order_id) }}"
+            onsubmit="return confirm('確定要拒絕這筆訂單嗎？拒單後無法復原。');">
+        {% include "store/_csrf.html" %}
+        <button class="btn btn-danger" type="submit">拒絕這筆訂單</button>
+      </form>
+    {% else %}
+      <p class="small muted">{{ reject_block }}</p>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

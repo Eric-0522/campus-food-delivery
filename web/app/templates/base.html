@@ -13,7 +13,14 @@
     <div class="container header-inner">
       <a class="brand" href="{{ url_for('index') }}">校園美食外送</a>
       <nav class="main-nav">
-        {# 各組員完成頁面後，把自己的導覽連結加在這裡 #}
+        {# 各組員完成頁面後，把自己的導覽連結加在這裡；目前所在頁面的連結加 class="active" #}
+        {% set endpoint = request.endpoint or "" %}
+        {% if current_user and current_user.role == 'store' %}
+          <a href="{{ url_for('store.admin_dashboard') }}"
+             {% if endpoint.startswith('store.admin_') %}class="active"{% endif %}>店家後台</a>
+        {% endif %}
+        <a href="{{ url_for('store.store_list') }}"
+           {% if request.blueprint == 'store' and not endpoint.startswith('store.admin_') %}class="active"{% endif %}>店家列表</a>
       </nav>
       <div class="user-box">
         {% if current_user and current_user.role == 'member' %}
@@ -26,6 +33,7 @@
         {% else %}
           <a href="{{ url_for('member.login') }}">登入</a>
           <a href="{{ url_for('member.register') }}">註冊</a>
+          <a href="{{ url_for('store.admin_login') }}">店家登入</a>
         {% endif %}
       </div>
     </div>

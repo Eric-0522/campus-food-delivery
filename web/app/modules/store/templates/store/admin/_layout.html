@@ -1,0 +1,24 @@
+{# 店家後台共用版面：子模板在最上方 {% set active_page = "..." %}，再覆寫 admin_content #}
+{% extends "base.html" %}
+{% block title %}店家後台{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('store.static', filename='store.css') }}">
+{% endblock %}
+
+{% block content %}
+<nav class="admin-nav">
+  {% for page, endpoint, label in [
+       ("dashboard", "store.admin_dashboard", "後台首頁"),
+       ("orders", "store.admin_orders", "訂單"),
+       ("menu", "store.admin_menu", "菜單管理"),
+       ("reviews", "store.admin_reviews", "評價"),
+       ("stats", "store.admin_stats", "營收統計"),
+       ("profile", "store.admin_profile", "店家資料"),
+       ("password", "store.admin_password", "修改密碼"),
+     ] %}
+    <a href="{{ url_for(endpoint) }}"{% if active_page == page %} class="active"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+
+{% block admin_content %}{% endblock %}
+{% endblock %}
