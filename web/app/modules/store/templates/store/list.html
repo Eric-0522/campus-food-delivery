@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "store/_macros.html" import status_badge, rating_text, money with context %}
+{% block title %}店家列表｜校園美食外送平台{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('store.static', filename='store.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>店家列表</h1>
+</div>
+
+<form class="store-filter" method="get" action="{{ url_for('store.store_list') }}">
+  <label class="sr-only" for="filter-type">店家類型</label>
+  <select id="filter-type" name="type">
+    <option value="">全部類型</option>
+    {% for value, label in STORE_TYPES.items() %}
+      <option value="{{ value }}"{% if filters.type == value %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <label class="filter-check">
+    <input type="checkbox" name="campus" value="1"{% if filters.campus %} checked{% endif %}> 只看校內
+  </label>
+  <label class="filter-check">
+    <input type="checkbox" name="open" value="1"{% if filters.open %} checked{% endif %}> 只看營業中
+  </label>
+  <button class="btn btn-small" type="submit">篩選</button>
+  {% if filters.type or filters.campus or filters.open %}
+    <a class="small" href="{{ url_for('store.store_list') }}">清除條件</a>
+  {% endif %}
+</form>
+
+{% if stores %}
+  <p class="muted small">共 {{ stores|length }} 家店</p>
+  <div class="card-grid">
+    {% for s in stores %}
+      <a class="card store-card{% if not s.is_open_now %} is-closed{% endif %}"
+         href="{{ url_for('store.store_menu', store_id=s.store_id) }}">
+        {% if s.image_url %}
+          <img class="store-card-image" src="{{ s.image_url }}" alt="" loading="lazy">
+        {% endif %}
+        <div class="card-head">
+          <h3>{{ s.name }}</h3>
+          {{ status_badge(s) }}
+        </div>
+        <div class="store-card-meta">
+          {{ STORE_TYPES.get(s.store_type, s.store_type) }}・{{ "校內" if s.is_on_campus else "校外" }}・{{ rating_text(s) }}
+        </div>
+        {% if s.description %}
+          <p class="store-card-desc">{{ s.description }}</p>
+        {% endif %}
+        <div class="store-card-facts small muted">
+          {% if not s.is_open_now and s.is_accepting_orders %}
+            營業時間 {{ hours_text(s.open_time, s.close_time) }}<br>
+          {% endif %}
+          最低消費 {{ money(s.min_order_amount) }}・外送費 {{ money(s.delivery_fee) }}・備餐約 {{ s.prep_minutes }} 分鐘
+        </div>
+      </a>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="card empty-state">
+    <p>沒有符合條件的店家。</p>
+    <a href="{{ url_for('store.store_list') }}">查看全部店家</a>
+  </div>
+{% endif %}
+{% endblock %}

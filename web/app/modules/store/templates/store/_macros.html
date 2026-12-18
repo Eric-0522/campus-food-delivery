@@ -1,0 +1,47 @@
+{# 前台共用的小元件；使用 {% from "store/_macros.html" import ... with context %} 匯入 #}
+
+{# 營業狀態徽章：營業中／暫停接單／休息中 #}
+{% macro status_badge(s) -%}
+  {%- if s.is_open_now -%}
+    <span class="badge badge-ok">營業中</span>
+  {%- elif not s.is_accepting_orders -%}
+    <span class="badge badge-muted">暫停接單</span>
+  {%- else -%}
+    <span class="badge badge-muted">休息中</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{# 評分文字：★ 4.5（12 則）；沒有評價時顯示「尚無評價」 #}
+{% macro rating_text(s) -%}
+  {%- if s.avg_rating is not none -%}
+    <span class="rating">★ {{ s.avg_rating }}</span><span class="muted">（{{ s.review_count }} 則）</span>
+  {%- else -%}
+    <span class="muted">尚無評價</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro money(n) -%}NT$ {{ "{:,}".format(n) }}{%- endmacro %}
+
+{# 後台列表的分頁；params 是其他要保留的網址參數，例如 {"tab": "completed"} #}
+{% macro pager(page, pages, endpoint, params={}) -%}
+  {%- if pages > 1 %}
+  <nav class="pager" aria-label="分頁">
+    {% if page > 1 %}
+      <a href="{{ url_for(endpoint, page=page - 1, **params) }}">‹ 上一頁</a>
+    {% else %}
+      <span class="muted">‹ 上一頁</span>
+    {% endif %}
+    <span>第 {{ page }}／{{ pages }} 頁</span>
+    {% if page < pages %}
+      <a href="{{ url_for(endpoint, page=page + 1, **params) }}">下一頁 ›</a>
+    {% else %}
+      <span class="muted">下一頁 ›</span>
+    {% endif %}
+  </nav>
+  {%- endif %}
+{%- endmacro %}
+
+{# 星等：★★★☆☆ #}
+{% macro stars(n) -%}
+  <span class="stars" aria-label="{{ n }} 顆星">{{ "★" * n }}{{ "☆" * (5 - n) }}</span>
+{%- endmacro %}

@@ -1,0 +1,5 @@
+{% if errors %}
+<ul class="form-errors">
+  {% for e in errors %}<li>{{ e }}</li>{% endfor %}
+</ul>
+{% endif %}

@@ -1,0 +1,48 @@
+{% extends "store/admin/_layout.html" %}
+{% from "store/_macros.html" import pager, stars with context %}
+{% set active_page = "reviews" %}
+{% block title %}評價{% endblock %}
+
+{% block admin_content %}
+<h1>評價</h1>
+
+<section class="card review-summary">
+  <div class="review-score">
+    {% if summary.total %}
+      <strong class="stat-number">{{ summary.avg_rating }}</strong>
+      {{ stars(summary.avg_rating|round|int) }}
+    {% else %}
+      <strong class="stat-number muted">—</strong>
+    {% endif %}
+    <span class="small muted">共 {{ summary.total }} 則評價</span>
+  </div>
+  <ul class="rating-bars">
+    {% for d in distribution %}
+      <li>
+        <span class="rating-label">{{ d.stars }} 星</span>
+        <span class="rating-bar"><span style="width: {{ d.percent }}%"></span></span>
+        <span class="small muted rating-count">{{ d.count }}</span>
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<h2>所有評價</h2>
+{% for r in reviews %}
+  <article class="review-item">
+    <div class="review-head">
+      {{ stars(r.store_rating) }}
+      <span class="muted small">{{ r.created_at.strftime("%Y-%m-%d") }}</span>
+      <a class="small" href="{{ url_for('store.admin_order_detail', order_id=r.order_id) }}">訂單 #{{ r.order_id }}</a>
+    </div>
+    {% if r.store_comment %}
+      <p>{{ r.store_comment }}</p>
+    {% else %}
+      <p class="muted small">（沒有留言）</p>
+    {% endif %}
+  </article>
+{% else %}
+  <p class="muted">還沒有評價。訂單完成後，顧客就可以評價。</p>
+{% endfor %}
+{{ pager(page, pages, "store.admin_reviews") }}
+{% endblock %}

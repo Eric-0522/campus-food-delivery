@@ -1,0 +1,95 @@
+{% extends "store/admin/_layout.html" %}
+{% set active_page = "profile" %}
+{% block title %}店家資料{% endblock %}
+
+{% block admin_content %}
+<h1>店家資料</h1>
+{% include "store/_errors.html" %}
+
+<form class="form store-form" method="post" novalidate>
+  {% include "store/_csrf.html" %}
+
+  <h2 class="form-section">基本資料</h2>
+  <label for="name">店名</label>
+  <input id="name" name="name" value="{{ form.name }}" maxlength="50" required>
+
+  <label for="store_type">店家類型</label>
+  <select id="store_type" name="store_type" required>
+    {% for value, label in STORE_TYPES.items() %}
+      <option value="{{ value }}" {% if value == form.store_type %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+
+  <label for="description">店家簡介（選填）</label>
+  <textarea id="description" name="description" rows="3" maxlength="255">{{ form.description }}</textarea>
+
+  <label for="image_url">圖片網址（選填）</label>
+  <input id="image_url" name="image_url" value="{{ form.image_url }}" maxlength="255"
+         placeholder="https://...">
+
+  <label for="phone">電話</label>
+  <input id="phone" name="phone" value="{{ form.phone }}" inputmode="tel" maxlength="20" required>
+  <div class="hint">電話也是後台的登入帳號，修改後請用新電話登入</div>
+
+  <h2 class="form-section">地址</h2>
+  <div class="form-row">
+    <div>
+      <label for="city">縣市</label>
+      <select id="city" name="city" required>
+        <option value="">請選擇</option>
+        {% for c in cities %}
+          <option value="{{ c }}" {% if c == form.city %}selected{% endif %}>{{ c }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="district">行政區</label>
+      <input id="district" name="district" value="{{ form.district }}" maxlength="10" required>
+    </div>
+  </div>
+
+  <label for="street_address">街道地址</label>
+  <input id="street_address" name="street_address" value="{{ form.street_address }}"
+         maxlength="100" required>
+  <div class="hint">外送員會到這個地址取餐</div>
+
+  <label class="checkbox">
+    <input type="checkbox" name="is_on_campus" value="1" {% if form.is_on_campus %}checked{% endif %}>
+    位於校內
+  </label>
+
+  <h2 class="form-section">營業與外送</h2>
+  <div class="form-row">
+    <div>
+      <label for="open_time">營業開始</label>
+      <input id="open_time" name="open_time" type="time" value="{{ form.open_time }}" required>
+    </div>
+    <div>
+      <label for="close_time">營業結束</label>
+      <input id="close_time" name="close_time" type="time" value="{{ form.close_time }}" required>
+    </div>
+  </div>
+  <div class="hint">結束時間比開始早，代表營業到隔天，例如 17:00～01:00</div>
+
+  <div class="form-row form-row-3">
+    <div>
+      <label for="min_order_amount">最低消費（元）</label>
+      <input id="min_order_amount" name="min_order_amount" value="{{ form.min_order_amount }}"
+             inputmode="numeric" maxlength="5" required>
+    </div>
+    <div>
+      <label for="delivery_fee">外送費（元）</label>
+      <input id="delivery_fee" name="delivery_fee" value="{{ form.delivery_fee }}"
+             inputmode="numeric" maxlength="4" required>
+    </div>
+    <div>
+      <label for="prep_minutes">備餐（分鐘）</label>
+      <input id="prep_minutes" name="prep_minutes" value="{{ form.prep_minutes }}"
+             inputmode="numeric" maxlength="3" required>
+    </div>
+  </div>
+  <div class="hint">最低消費以餐點小計計算（不含外送費、優惠折抵）</div>
+
+  <button class="btn" type="submit">儲存</button>
+</form>
+{% endblock %}

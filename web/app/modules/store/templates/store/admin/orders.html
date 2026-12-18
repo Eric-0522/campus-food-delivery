@@ -1,0 +1,100 @@
+{% extends "store/admin/_layout.html" %}
+{% from "store/_macros.html" import money, pager with context %}
+{% set active_page = "orders" %}
+{% block title %}訂單{% endblock %}
+
+{% block admin_content %}
+<div class="page-head">
+  <h1>訂單</h1>
+  {% if tab == "active" %}
+    <p class="small muted refresh-note">
+      每 30 秒自動更新・<a href="{{ url_for('store.admin_orders', tab=tab, page=page) }}">重新整理</a>
+    </p>
+  {% endif %}
+</div>
+
+<nav class="order-tabs">
+  {% for key, value in tabs.items() %}
+    <a href="{{ url_for('store.admin_orders', tab=key) }}"
+       {% if key == tab %}class="active" aria-current="page"{% endif %}>
+      {{ value[0] }}<span class="tab-count">{{ counts[key] }}</span>
+    </a>
+  {% endfor %}
+</nav>
+
+{% if tab == "active" %}
+  <p class="small muted">顧客送出的訂單一律視為已接單，包含還沒付款的（貨到付款送達時才付款）。先下單的排在前面。</p>
+{% endif %}
+
+{% if orders %}
+<div class="table-wrap">
+  <table class="table order-table">
+    <thead>
+      <tr>
+        <th>訂單</th><th>餐點</th><th>出餐</th><th>付款</th><th class="num">金額</th><th>外送</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for o in orders %}
+      {% set detail_url = url_for('store.admin_order_detail', order_id=o.order_id) %}
+      <tr>
+        <td class="order-id-cell">
+          <a href="{{ detail_url }}"><strong>#{{ o.order_id }}</strong></a>
+          <div class="small muted">{{ o.created_at.strftime("%m/%d %H:%M") }} 下單</div>
+          {% if tab == "active" %}
+            <div class="small {{ 'warn-text' if o.waited_minutes >= 30 else 'muted' }}">
+              {%- if o.waited_minutes < 1 -%}剛剛
+              {%- elif o.waited_minutes < 60 -%}{{ o.waited_minutes }} 分鐘前
+              {%- else -%}{{ o.waited_minutes // 60 }} 小時前{%- endif -%}
+            </div>
+          {% elif o.completed_at %}
+            <div class="small muted">{{ o.completed_at.strftime("%m/%d %H:%M") }} 完成</div>
+          {% elif o.cancelled_at %}
+            <div class="small muted">{{ o.cancelled_at.strftime("%m/%d %H:%M") }} 取消</div>
+          {% endif %}
+        </td>
+        <td class="order-items" data-label="餐點">{{ o.item_summary }}</td>
+        <td data-label="出餐">
+          {% if o.prepared_quantity == o.total_quantity %}
+            <span class="badge badge-ok">已出齊</span>
+          {% elif o.prepared_quantity == 0 %}
+            <span class="badge badge-muted">未出餐</span>
+          {% else %}
+            <span class="badge">出餐中</span>
+          {% endif %}
+          <div class="small muted">{{ o.prepared_quantity }}／{{ o.total_quantity }} 份</div>
+        </td>
+        <td data-label="付款">
+          {{ PAYMENT_METHODS[o.payment_method] }}
+          <div class="small {{ 'warn-text' if o.payment_status in ('pending', 'failed') else 'muted' }}">
+            {{ PAYMENT_STATUSES[o.payment_status] }}
+          </div>
+        </td>
+        <td class="num" data-label="金額">{{ money(o.total_amount) }}</td>
+        <td data-label="外送">{{ "—" if o.status == "cancelled" else DELIVERY_STATUSES[o.delivery_status] }}</td>
+        <td class="order-action">
+          {% if tab == "active" %}
+            <a class="btn btn-small" href="{{ detail_url }}">出餐</a>
+          {% else %}
+            <a class="btn btn-small btn-secondary" href="{{ detail_url }}">查看</a>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{{ pager(page, pages, "store.admin_orders", {"tab": tab}) }}
+{% else %}
+  <div class="card empty-state">
+    <p>目前沒有{{ tabs[tab][0] }}的訂單。</p>
+  </div>
+{% endif %}
+
+{% if tab == "active" %}
+<script>
+  // 進行中的訂單每 30 秒重新載入一次，新訂單會自動出現
+  setTimeout(function () { location.reload(); }, 30000);
+</script>
+{% endif %}
+{% endblock %}

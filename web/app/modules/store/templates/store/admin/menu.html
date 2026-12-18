@@ -1,0 +1,91 @@
+{% extends "store/admin/_layout.html" %}
+{% set active_page = "menu" %}
+{% block title %}菜單管理{% endblock %}
+
+{# 切換品項狀態的小按鈕；confirm_text 只放固定文字，不要放品名等使用者輸入的資料 #}
+{% macro status_button(item, value, label, confirm_text="") %}
+<form class="inline-form" method="post"
+      action="{{ url_for('store.admin_item_status', item_id=item.item_id) }}"
+      {% if confirm_text %}onsubmit="return confirm('{{ confirm_text }}');"{% endif %}>
+  <input type="hidden" name="csrf_token" value="{{ store_csrf_token() }}">
+  <input type="hidden" name="status" value="{{ value }}">
+  <button class="btn-link" type="submit">{{ label }}</button>
+</form>
+{% endmacro %}
+
+{% block admin_content %}
+<div class="page-head">
+  <h1>菜單管理</h1>
+  <div class="actions">
+    <a class="btn btn-secondary" href="{{ url_for('store.admin_category_new') }}">＋ 新增分類</a>
+    {% if categories %}
+      <a class="btn" href="{{ url_for('store.admin_item_new') }}">＋ 新增品項</a>
+    {% endif %}
+  </div>
+</div>
+<p class="small muted">
+  「今日售完」的品項仍會顯示在菜單上，但顧客不能點。
+  隱藏分類、下架品項取代刪除，歷史訂單仍然查得到，之後也可以重新上架。
+</p>
+
+{% for c in categories %}
+<section class="menu-category{% if not c.is_visible %} is-hidden{% endif %}" id="category-{{ c.category_id }}">
+  <div class="category-head">
+    <h2>{{ c.name }}</h2>
+    {% if not c.is_visible %}<span class="badge badge-muted">已隱藏</span>{% endif %}
+    <span class="muted small">排序 {{ c.sort_order }}</span>
+    <div class="actions small category-actions">
+      <a href="{{ url_for('store.admin_item_new', category_id=c.category_id) }}">＋ 新增品項</a>
+      <a href="{{ url_for('store.admin_category_edit', category_id=c.category_id) }}">編輯分類</a>
+      <form class="inline-form" method="post"
+            action="{{ url_for('store.admin_category_visibility', category_id=c.category_id) }}"
+            {% if c.is_visible %}onsubmit="return confirm('隱藏後，這個分類和裡面的品項都不會出現在菜單上。確定要隱藏嗎？');"{% endif %}>
+        {% include "store/_csrf.html" %}
+        <input type="hidden" name="visible" value="{{ 0 if c.is_visible else 1 }}">
+        <button class="btn-link" type="submit">{{ '隱藏分類' if c.is_visible else '重新顯示' }}</button>
+      </form>
+    </div>
+  </div>
+
+  {% if c.item_list %}
+  <div class="table-wrap">
+    <table class="table menu-table">
+      <thead>
+        <tr><th>品名</th><th class="num">價格</th><th>狀態</th><th>操作</th></tr>
+      </thead>
+      <tbody>
+        {% for i in c.item_list %}
+        <tr class="item-row item-{{ i.status }}">
+          <td>
+            <strong>{{ i.name }}</strong>
+            {% if i.description %}<div class="small muted">{{ i.description }}</div>{% endif %}
+          </td>
+          <td class="num">{{ i.price }}</td>
+          <td><span class="badge status-{{ i.status }}">{{ ITEM_STATUSES[i.status] }}</span></td>
+          <td>
+            <div class="actions small">
+              {% if i.status == 'available' %}
+                {{ status_button(i, 'sold_out', '標記售完') }}
+                {{ status_button(i, 'hidden', '下架', '下架後顧客就看不到這個品項。確定要下架嗎？') }}
+              {% elif i.status == 'sold_out' %}
+                {{ status_button(i, 'available', '恢復供應') }}
+                {{ status_button(i, 'hidden', '下架', '下架後顧客就看不到這個品項。確定要下架嗎？') }}
+              {% else %}
+                {{ status_button(i, 'available', '重新上架') }}
+              {% endif %}
+              <a href="{{ url_for('store.admin_item_edit', item_id=i.item_id) }}">編輯</a>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <p class="muted small">這個分類還沒有品項。</p>
+  {% endif %}
+</section>
+{% else %}
+  <p class="muted">還沒有任何分類，先<a href="{{ url_for('store.admin_category_new') }}">新增一個分類</a>，例如「主餐」、「飲料」。</p>
+{% endfor %}
+{% endblock %}

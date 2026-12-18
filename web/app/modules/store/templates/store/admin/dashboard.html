@@ -1,0 +1,90 @@
+{% extends "store/admin/_layout.html" %}
+{% set active_page = "dashboard" %}
+{% block title %}店家後台{% endblock %}
+
+{% block admin_content %}
+<h1>{{ store.name }}</h1>
+<p class="muted">{{ STORE_TYPES[store.store_type] }}{% if store.is_on_campus %}・校內{% endif %}</p>
+
+<div class="card-grid">
+  <section class="card">
+    <div class="card-head">
+      <h3>營業狀態</h3>
+      {% if store.is_open_now %}
+        <span class="badge badge-ok">營業中</span>
+      {% elif not store.is_accepting_orders %}
+        <span class="badge badge-muted">已暫停接單</span>
+      {% else %}
+        <span class="badge badge-muted">非營業時間</span>
+      {% endif %}
+    </div>
+    <p>
+      營業時間 {{ hhmm(store.open_time) }}～{{ hhmm(store.close_time) }}
+      {% if store.close_time < store.open_time %}<span class="muted small">（營業到隔天）</span>{% endif %}
+    </p>
+    {% if store.is_accepting_orders %}
+      <p class="small muted">顧客在營業時間內可以點餐。臨時忙不過來可以先暫停接單。</p>
+      <form method="post" action="{{ url_for('store.admin_set_accepting') }}"
+            onsubmit="return confirm('暫停後顧客就無法點餐，確定要暫停接單嗎？');">
+        {% include "store/_csrf.html" %}
+        <input type="hidden" name="accepting" value="0">
+        <button class="btn btn-secondary" type="submit">暫停接單</button>
+      </form>
+    {% else %}
+      <p class="small muted">暫停期間，即使在營業時間內顧客也無法點餐。</p>
+      <form method="post" action="{{ url_for('store.admin_set_accepting') }}">
+        {% include "store/_csrf.html" %}
+        <input type="hidden" name="accepting" value="1">
+        <button class="btn" type="submit">開始接單</button>
+      </form>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h3>訂單</h3>
+      {% if orders.waiting %}<span class="badge">{{ orders.waiting }} 筆待出餐</span>{% endif %}
+    </div>
+    <ul class="stat-list">
+      <li><span>進行中訂單</span><strong>{{ orders.active }} 筆</strong></li>
+      <li><span>尚未全部出餐</span><strong>{{ orders.waiting }} 筆</strong></li>
+      <li><span>今天完成</span><strong>{{ orders.completed_today }} 筆</strong></li>
+      <li><span>今日營收（餐點小計）</span><strong>{{ orders.revenue_today }} 元</strong></li>
+    </ul>
+    <p class="actions">
+      <a class="btn btn-small" href="{{ url_for('store.admin_orders') }}">查看訂單</a>
+      <a class="btn btn-secondary btn-small" href="{{ url_for('store.admin_stats') }}">營收統計</a>
+    </p>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h3>菜單概況</h3></div>
+    <ul class="stat-list">
+      <li><span>顧客可點的品項</span><strong>{{ menu.orderable }}</strong></li>
+      <li><span>今日售完</span><strong>{{ menu.sold_out }}</strong></li>
+      <li><span>已下架</span><strong>{{ menu.hidden }}</strong></li>
+      <li><span>分類（顯示中／全部）</span><strong>{{ menu.visible_categories }}／{{ menu.categories }}</strong></li>
+    </ul>
+    {% if menu.orderable == 0 %}
+      <p class="small warn-text">目前顧客的菜單上沒有可點的品項。</p>
+    {% endif %}
+    <p><a class="btn btn-secondary btn-small" href="{{ url_for('store.admin_menu') }}">管理菜單</a></p>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h3>店家資料</h3></div>
+    <ul class="stat-list">
+      <li><span>電話（登入帳號）</span><strong>{{ phone }}</strong></li>
+      <li><span>最低消費</span><strong>{{ store.min_order_amount }} 元</strong></li>
+      <li><span>外送費</span><strong>{{ store.delivery_fee }} 元</strong></li>
+      <li><span>備餐時間</span><strong>約 {{ store.prep_minutes }} 分鐘</strong></li>
+      <li>
+        <span>評分</span>
+        <strong>{% if store.avg_rating %}{{ store.avg_rating }}（{{ store.review_count }} 則）{% else %}尚無評價{% endif %}</strong>
+      </li>
+    </ul>
+    <p class="small muted">{{ store.city }}{{ store.district }}{{ store.street_address }}</p>
+    <p><a class="btn btn-secondary btn-small" href="{{ url_for('store.admin_profile') }}">修改店家資料</a></p>
+  </section>
+</div>
+{% endblock %}

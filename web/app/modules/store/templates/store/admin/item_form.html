@@ -1,0 +1,57 @@
+{% extends "store/admin/_layout.html" %}
+{% set active_page = "menu" %}
+{% set is_edit = item_id is not none %}
+{% block title %}{{ '編輯品項' if is_edit else '新增品項' }}{% endblock %}
+
+{% block admin_content %}
+<p class="small"><a href="{{ url_for('store.admin_menu') }}">← 菜單管理</a></p>
+<h1>{{ '編輯品項' if is_edit else '新增品項' }}</h1>
+{% include "store/_errors.html" %}
+
+<form class="form store-form" method="post" novalidate>
+  {% include "store/_csrf.html" %}
+  <label for="category_id">分類</label>
+  <select id="category_id" name="category_id" required>
+    {% for c in categories %}
+      <option value="{{ c.category_id }}" {% if c.category_id|string == form.category_id %}selected{% endif %}>
+        {{ c.name }}{% if not c.is_visible %}（已隱藏）{% endif %}
+      </option>
+    {% endfor %}
+  </select>
+
+  <label for="name">品名</label>
+  <input id="name" name="name" value="{{ form.name }}" maxlength="50" required
+         {% if not is_edit %}autofocus{% endif %}>
+
+  <label for="price">價格（元）</label>
+  <input id="price" name="price" value="{{ form.price }}" inputmode="numeric" maxlength="5"
+         required>
+  {% if is_edit %}<div class="hint">改價格不影響已成立的訂單，訂單存的是下單當時的價格</div>{% endif %}
+
+  <label for="description">描述（選填）</label>
+  <textarea id="description" name="description" rows="3" maxlength="255">{{ form.description }}</textarea>
+
+  <label for="image_url">圖片網址（選填）</label>
+  <input id="image_url" name="image_url" value="{{ form.image_url }}" maxlength="255"
+         placeholder="https://...">
+
+  <div class="form-row">
+    <div>
+      <label for="status">供應狀態</label>
+      <select id="status" name="status">
+        {% for value, label in ITEM_STATUSES.items() %}
+          <option value="{{ value }}" {% if value == form.status %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="sort_order">排序</label>
+      <input id="sort_order" name="sort_order" value="{{ form.sort_order }}" inputmode="numeric"
+             maxlength="4">
+    </div>
+  </div>
+  <div class="hint">排序數字小的排在前面</div>
+
+  <button class="btn" type="submit">{{ '儲存' if is_edit else '新增品項' }}</button>
+</form>
+{% endblock %}

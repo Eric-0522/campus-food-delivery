@@ -39,6 +39,18 @@ main.container { padding-top: 24px; padding-bottom: 48px; min-height: 70vh; }
 .main-nav a, .user-box a { color: var(--text); }
 .user-box { display: flex; gap: 12px; align-items: center; }
 
+/* 導覽連結：目前所在頁面加 class="active" */
+.main-nav a { padding: 2px 0; border-bottom: 2px solid transparent; white-space: nowrap; }
+.main-nav a:hover { color: var(--primary); text-decoration: none; }
+.main-nav a.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
+
+/* 手機：第一行放品牌與帳號，導覽連結移到第二行，連結多時可左右滑動 */
+@media (max-width: 600px) {
+  .header-inner { height: auto; min-height: 56px; padding-top: 10px; padding-bottom: 6px; gap: 6px 16px; }
+  .brand { flex: 1; }
+  .main-nav { order: 3; flex: 0 0 100%; overflow-x: auto; padding-bottom: 2px; }
+}
+
 .site-footer { color: var(--muted); font-size: 13px; padding: 24px 0; border-top: 1px solid var(--border); }
 
 /* 文字 */
