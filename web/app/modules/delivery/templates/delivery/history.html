@@ -1,0 +1,64 @@
+{% extends "delivery/_layout.html" %}
+{% set active_page = "history" %}
+{% block title %}外送紀錄｜外送員{% endblock %}
+
+{% block delivery_content %}
+<h1>外送紀錄</h1>
+
+<ul class="stat-cards">
+  <li class="card"><strong>{{ stats.delivered_count }}</strong><span>累計送達</span></li>
+  <li class="card"><strong>{{ stats.delivered_today }}</strong><span>今天送達</span></li>
+  <li class="card">
+    <strong>{{ stats.avg_minutes if stats.avg_minutes is not none else '—' }}</strong>
+    <span>平均配送分鐘（接單到送達）</span>
+  </li>
+  <li class="card">
+    <strong>{% if stats.avg_rating is not none %}{{ stats.avg_rating }}<small class="muted"> / 5</small>{% else %}—{% endif %}</strong>
+    <span>平均評分（{{ stats.review_count }} 則）</span>
+  </li>
+  <li class="card"><strong>{{ stats.cancelled_count }}</strong><span>放棄的任務</span></li>
+</ul>
+
+<h2>最近的任務</h2>
+{% if records %}
+  <div class="table-wrap">
+    <table class="table history-table">
+      <thead>
+        <tr><th>任務</th><th>店家</th><th>結果</th><th class="num">配送時間</th><th>顧客評價</th></tr>
+      </thead>
+      <tbody>
+        {% for r in records %}
+          <tr{% if r.status == 'cancelled' %} class="is-cancelled"{% endif %}>
+            <td>
+              <a href="{{ url_for('delivery.task', delivery_id=r.delivery_id) }}">#{{ r.delivery_id }}</a>
+              <div class="small muted">訂單 #{{ r.order_id }}</div>
+            </td>
+            <td>
+              {{ r.store_name }}
+              <div class="small muted">→ {{ r.delivery_address }}</div>
+            </td>
+            <td>
+              <span class="badge status-{{ r.status }}">{{ TASK_STATUSES[r.status] }}</span>
+              <div class="small muted">
+                {% if r.status == 'delivered' %}{{ fmt_time(r.delivered_at) }}
+                {% else %}{{ fmt_time(r.cancelled_at) }}・{{ r.cancel_reason }}{% endif %}
+              </div>
+            </td>
+            <td class="num">{% if r.minutes is not none %}{{ r.minutes }} 分鐘{% else %}—{% endif %}</td>
+            <td>
+              {% if r.driver_rating %}
+                <span class="stars">{{ "★" * r.driver_rating }}</span>
+                {% if r.driver_comment %}<div class="small">{{ r.driver_comment }}</div>{% endif %}
+              {% elif r.status == 'delivered' %}
+                <span class="small muted">尚未評價</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="card empty">還沒有外送紀錄</p>
+{% endif %}
+{% endblock %}
