@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}外送員登入{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('delivery.static', filename='delivery.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="auth-page">
+  <h1>外送員登入</h1>
+  <form class="form" method="post">
+    {% include "delivery/_csrf.html" %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <label for="phone">手機號碼</label>
+    <input id="phone" name="phone" value="{{ phone }}" inputmode="tel" maxlength="20"
+           placeholder="0955000001" required autofocus autocomplete="username">
+    <label for="password">密碼</label>
+    <input id="password" name="password" type="password" required autocomplete="current-password">
+    <button class="btn" type="submit">登入</button>
+  </form>
+  <p class="small">還不是外送員？<a href="{{ url_for('delivery.register') }}">註冊成為外送員</a></p>
+  <p class="small muted">要點餐的顧客請改用<a href="{{ url_for('member.login') }}">會員登入</a>。</p>
+</div>
+{% endblock %}

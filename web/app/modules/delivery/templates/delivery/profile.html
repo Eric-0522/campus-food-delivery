@@ -1,0 +1,19 @@
+{% extends "delivery/_layout.html" %}
+{% set active_page = "profile" %}
+{% block title %}個人資料｜外送員{% endblock %}
+
+{% block delivery_content %}
+{% import "delivery/_macros.html" as m with context %}
+<h1>個人資料</h1>
+<form class="form" method="post">
+  {% include "delivery/_csrf.html" %}
+  {% include "delivery/_errors.html" %}
+
+  <label>手機號碼（登入帳號）</label>
+  <p class="readonly-value">{{ driver.phone }}</p>
+
+  {{ m.profile_fields(form) }}
+
+  <button class="btn" type="submit">儲存</button>
+</form>
+{% endblock %}

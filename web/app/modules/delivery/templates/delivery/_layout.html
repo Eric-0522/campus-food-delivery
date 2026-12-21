@@ -1,0 +1,21 @@
+{# 外送員頁面共用版面：子模板在最上方 {% set active_page = "..." %}，再覆寫 delivery_content #}
+{% extends "base.html" %}
+{% block title %}外送員工作台{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('delivery.static', filename='delivery.css') }}">
+{% endblock %}
+
+{% block content %}
+<nav class="delivery-nav">
+  {% for page, endpoint, label in [
+       ("dashboard", "delivery.dashboard", "工作台"),
+       ("history", "delivery.history", "外送紀錄"),
+       ("profile", "delivery.profile", "個人資料"),
+       ("password", "delivery.password", "修改密碼"),
+     ] %}
+    <a href="{{ url_for(endpoint) }}"{% if active_page == page %} class="active"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+
+{% block delivery_content %}{% endblock %}
+{% endblock %}

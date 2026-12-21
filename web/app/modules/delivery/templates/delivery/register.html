@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}註冊外送員{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('delivery.static', filename='delivery.css') }}">
+{% endblock %}
+
+{% block content %}
+{% import "delivery/_macros.html" as m with context %}
+<div class="auth-page">
+  <h1>註冊外送員</h1>
+  <p class="muted small">手機號碼就是登入帳號</p>
+  <form class="form" method="post">
+    {% include "delivery/_csrf.html" %}
+    {% include "delivery/_errors.html" %}
+
+    <label for="phone">手機號碼</label>
+    <input id="phone" name="phone" value="{{ form.phone }}" inputmode="tel" maxlength="20"
+           placeholder="09xxxxxxxx" required autocomplete="tel">
+
+    {{ m.profile_fields(form) }}
+
+    <label for="password">密碼</label>
+    <input id="password" name="password" type="password" minlength="8" required
+           autocomplete="new-password">
+    <div class="hint">至少 8 個字元</div>
+    <label for="password_confirm">再輸入一次密碼</label>
+    <input id="password_confirm" name="password_confirm" type="password" minlength="8" required
+           autocomplete="new-password">
+
+    <button class="btn" type="submit">註冊</button>
+  </form>
+  <p class="small">已經有帳號？<a href="{{ url_for('delivery.login') }}">外送員登入</a></p>
+</div>
+{% endblock %}

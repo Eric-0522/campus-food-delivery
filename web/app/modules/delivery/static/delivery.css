@@ -1,1 +1,118 @@
-/* delivery 模組專用樣式：只會套用在有引入這個檔案的頁面 */
+/* 外送模組（組員 D）專用樣式：只會套用在有引入這個檔案的頁面 */
+
+/* base.css 的 .badge 等樣式會蓋過 hidden 屬性，這裡讓 hidden 一律生效 */
+[hidden] { display: none !important; }
+
+.auth-page { max-width: 380px; }
+
+/* 外送員子選單 */
+.delivery-nav { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 20px; border-bottom: 1px solid var(--border); }
+.delivery-nav a { padding: 8px 14px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.delivery-nav a:hover { color: var(--text); text-decoration: none; }
+.delivery-nav a.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
+
+.page-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.page-head h1 { margin: 0; }
+.back-link { margin: 0 0 8px; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.empty { color: var(--muted); text-align: center; }
+.warn-text { color: var(--warn); font-weight: 600; }
+.readonly-value { margin: 0; padding: 8px 0; }
+.table th.num, .table td.num { text-align: right; }   /* base.css 的 .table th 會蓋過 .num */
+
+/* 按鈕 */
+.btn[disabled] { opacity: .4; cursor: not-allowed; }
+.btn-ok { background: var(--ok); }
+
+/* 外送員狀態卡 */
+.driver-card { display: grid; gap: 12px; border-left: 4px solid var(--border); }
+.driver-card.is-online { border-left-color: var(--ok); }
+.driver-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.driver-head h1 { margin: 0; }
+.driver-head p { margin: 0; }
+.status-badge { font-size: 14px; padding: 4px 12px; }
+.driver-stats { display: flex; gap: 12px; list-style: none; padding: 0 !important; margin: 0 !important; flex-wrap: wrap; }
+.driver-stats li { flex: 1; min-width: 90px; background: var(--bg); border-radius: 8px; padding: 8px 12px; }
+.driver-stats strong { display: block; font-size: 22px; }
+.driver-stats span { color: var(--muted); font-size: 13px; }
+
+/* 任務狀態標籤 */
+.status-pending   { background: var(--primary-soft); color: var(--primary); }
+.status-accepted  { background: #e7f5ff; color: #1971c2; }
+.status-picked_up { background: #fff4e6; color: var(--warn); }
+.status-delivered { background: #ebfbee; color: var(--ok); }
+.status-cancelled { background: #f1f3f5; color: var(--muted); }
+
+/* 我的任務 */
+.task-list { display: grid; gap: 16px; }
+.task-card { display: grid; gap: 10px; }
+.task-card p { margin: 0; }
+.task-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.task-head .muted { margin-left: auto; }
+.task-title { font-weight: 600; color: var(--text); }
+.item-summary { color: var(--muted); }
+
+/* 取餐 → 送達 的路線 */
+.route { list-style: none; margin: 0 !important; padding: 0 !important; display: grid; gap: 8px; }
+.route-step { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; background: var(--bg); }
+.route-step.is-current { background: var(--primary-soft); }
+.route-step.is-done { opacity: .6; }
+.route-label {
+  display: inline-block; flex-shrink: 0; margin-right: 6px; padding: 0 8px; border-radius: 4px;
+  background: var(--text); color: #fff; font-size: 12px; line-height: 20px;
+}
+.note { color: var(--warn); }
+
+/* 收現金提示 */
+.cash-box { padding: 8px 12px; border-radius: 6px; background: #fff9db; border: 1px solid #ffe066; }
+.cash-text { color: var(--warn); font-weight: 600; }
+
+/* 操作按鈕 */
+.task-actions form { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 0; }
+.cash-check { display: flex; gap: 6px; align-items: center; font-size: 15px; cursor: pointer; }
+
+/* 待接單 */
+.pending-card { display: grid; gap: 6px; }
+.pending-card p { margin: 0; }
+.pending-card form { margin-top: 4px; }
+.hint-box { padding: 10px 14px; border-radius: 6px; background: #f1f3f5; color: var(--muted); }
+
+/* 任務內容 */
+.detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+.detail-grid h3 { margin-bottom: 8px; }
+.detail-grid p { margin: 4px 0; }
+.stat-list { list-style: none; padding: 0 !important; margin: 0 !important; }
+.stat-list li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px dashed var(--border); }
+.stat-list li:last-child { border-bottom: 0; }
+.stat-list span { color: var(--muted); }
+.review-card { margin-top: 16px; }
+.stars { color: #f59f00; letter-spacing: 1px; }
+
+.danger-zone { margin-top: 32px; max-width: 480px; }
+.danger-zone summary { cursor: pointer; color: var(--danger); font-weight: 600; }
+.danger-zone .form { margin-top: 12px; }
+
+/* 外送紀錄 */
+.stat-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; list-style: none; padding: 0; margin: 16px 0 0; }
+.stat-cards strong { display: block; font-size: 24px; }
+.stat-cards span { color: var(--muted); font-size: 13px; }
+.history-table tr.is-cancelled td { background: #fafafa; }
+
+@media (max-width: 600px) {
+  .detail-grid { grid-template-columns: 1fr; }
+  .task-head .muted { margin-left: 0; }
+}
+
+/* 工作台自動更新提示 */
+.refresh-note { margin: 8px 0 0; }
+
+/* 今天結束的任務 */
+.finished-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.finished-list li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 14px; }
+
+/* 派單紀錄 */
+.dispatch-list { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 6px; }
+.dispatch-list li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 12px;
+                    background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.dispatch-list li.is-this { border-color: var(--primary); }
+.danger-zone textarea { resize: vertical; }
