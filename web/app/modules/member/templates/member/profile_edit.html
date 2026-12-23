@@ -5,24 +5,26 @@
 {% endblock %}
 
 {% block content %}
-<p class="small"><a href="{{ url_for('member.profile') }}">← 我的帳號</a></p>
-<h1>修改個人資料</h1>
-{% include "member/_errors.html" %}
-<form class="form" method="post" novalidate>
-  <label>Email</label>
-  <input value="{{ email }}" disabled>
-  <div class="hint">Email 是登入帳號，不能修改</div>
+<div class="form-page">
+  <p class="small"><a href="{{ url_for('member.profile') }}">← 我的帳號</a></p>
+  <h1>修改個人資料</h1>
+  {% include "member/_errors.html" %}
+  <form class="form" method="post" novalidate>
+    <label>Email</label>
+    <input value="{{ email }}" disabled>
+    <div class="hint">Email 是登入帳號，不能修改</div>
 
-  <label for="name">姓名</label>
-  <input id="name" name="name" value="{{ form.name }}" maxlength="50" required>
+    <label for="name">姓名</label>
+    <input id="name" name="name" value="{{ form.name }}" maxlength="50" required>
 
-  <label for="phone">手機</label>
-  <input id="phone" name="phone" value="{{ form.phone }}" inputmode="numeric"
-         pattern="09[0-9]{8}" maxlength="10" required>
+    <label for="phone">手機</label>
+    <input id="phone" name="phone" value="{{ form.phone }}" inputmode="numeric"
+           pattern="09[0-9]{8}" maxlength="10" required>
 
-  <label for="student_id">學號（選填）</label>
-  <input id="student_id" name="student_id" value="{{ form.student_id }}" maxlength="20">
+    <label for="student_id">學號（選填）</label>
+    <input id="student_id" name="student_id" value="{{ form.student_id }}" maxlength="20">
 
-  <button class="btn" type="submit">儲存</button>
-</form>
+    <button class="btn" type="submit">儲存</button>
+  </form>
+</div>
 {% endblock %}

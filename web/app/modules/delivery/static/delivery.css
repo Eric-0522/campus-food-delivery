@@ -3,7 +3,7 @@
 /* base.css 的 .badge 等樣式會蓋過 hidden 屬性，這裡讓 hidden 一律生效 */
 [hidden] { display: none !important; }
 
-.auth-page { max-width: 380px; }
+.auth-page { max-width: 380px; margin: 0 auto; }
 
 /* 外送員子選單 */
 .delivery-nav { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 20px; border-bottom: 1px solid var(--border); }

@@ -1,8 +1,11 @@
 /* 會員模組（組員 A）專用樣式 */
 
-.auth-page { max-width: 380px; }
+.auth-page { max-width: 380px; margin: 0 auto; }
 
-.profile-table { max-width: 640px; }
+.profile-page { max-width: 640px; margin: 0 auto; }
+.form-page { max-width: 380px; margin: 0 auto; }
+.form-page-wide { max-width: 480px; }
+
 .profile-table th { width: 110px; }
 
 .page-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }

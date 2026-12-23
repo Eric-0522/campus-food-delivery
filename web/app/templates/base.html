@@ -31,8 +31,6 @@
           <span>{{ current_user.name }}</span>
           <a class="muted" href="{{ url_for('logout') }}">登出</a>
         {% else %}
-          <a href="{{ url_for('member.login') }}">登入</a>
-          <a href="{{ url_for('member.register') }}">註冊</a>
           <a href="{{ url_for('store.admin_login') }}">店家登入</a>
           <a href="{{ url_for('delivery.login') }}">外送員登入</a>
         {% endif %}
@@ -51,7 +49,7 @@
   </main>
 
   <footer class="site-footer">
-    <div class="container">資料庫專題｜校園美食外送平台（開發環境）</div>
+    <div class="container">資料庫專題｜校園美食外送平台</div>
   </footer>
 </body>
 </html>

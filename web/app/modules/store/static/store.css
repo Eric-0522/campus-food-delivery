@@ -1,6 +1,6 @@
 /* 店家模組（組員 B）專用樣式 */
 
-.auth-page { max-width: 380px; }
+.auth-page { max-width: 380px; margin: 0 auto; }
 
 .page-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; flex-wrap: wrap; }
 .page-head h1 { margin: 0; }

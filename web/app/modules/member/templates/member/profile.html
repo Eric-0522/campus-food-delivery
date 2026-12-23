@@ -5,40 +5,42 @@
 {% endblock %}
 
 {% block content %}
-<h1>我的帳號</h1>
+<div class="profile-page">
+  <h1>我的帳號</h1>
 
-<table class="table profile-table">
-  <tr><th>姓名</th><td>{{ info.name }}</td></tr>
-  <tr><th>Email</th><td>{{ info.email }}</td></tr>
-  <tr><th>手機</th><td>{{ info.phone }}</td></tr>
-  <tr><th>學號</th><td>{{ info.student_id or '（未填）' }}</td></tr>
-  <tr>
-    <th>預設地址</th>
-    <td>
-      {% if info.default_address %}{{ info.default_address }}{% else %}<span class="muted">尚未設定</span>{% endif %}
-      <br><a class="small" href="{{ url_for('member.addresses') }}">管理地址（共 {{ info.address_count }} 個）</a>
-    </td>
-  </tr>
-  <tr><th>註冊時間</th><td>{{ info.created_at.strftime('%Y-%m-%d') }}</td></tr>
-</table>
+  <table class="table profile-table">
+    <tr><th>姓名</th><td>{{ info.name }}</td></tr>
+    <tr><th>Email</th><td>{{ info.email }}</td></tr>
+    <tr><th>手機</th><td>{{ info.phone }}</td></tr>
+    <tr><th>學號</th><td>{{ info.student_id or '（未填）' }}</td></tr>
+    <tr>
+      <th>預設地址</th>
+      <td>
+        {% if info.default_address %}{{ info.default_address }}{% else %}<span class="muted">尚未設定</span>{% endif %}
+        <br><a class="small" href="{{ url_for('member.addresses') }}">管理地址（共 {{ info.address_count }} 個）</a>
+      </td>
+    </tr>
+    <tr><th>註冊時間</th><td>{{ info.created_at.strftime('%Y-%m-%d') }}</td></tr>
+  </table>
 
-<p class="actions">
-  <a class="btn" href="{{ url_for('member.profile_edit') }}">修改個人資料</a>
-  <a class="btn btn-secondary" href="{{ url_for('member.change_password') }}">修改密碼</a>
-</p>
-
-<details class="danger-zone">
-  <summary>註銷帳號</summary>
-  <p class="small muted">
-    註銷後將無法再登入。你的歷史訂單會保留，但帳號無法復原。
-    還有進行中的訂單時不能註銷。
+  <p class="actions">
+    <a class="btn" href="{{ url_for('member.profile_edit') }}">修改個人資料</a>
+    <a class="btn btn-secondary" href="{{ url_for('member.change_password') }}">修改密碼</a>
   </p>
-  <form class="form" method="post" action="{{ url_for('member.deactivate') }}"
-        onsubmit="return confirm('確定要註銷帳號嗎？註銷後無法復原。');">
-    <label for="deactivate_password">輸入密碼確認</label>
-    <input id="deactivate_password" name="password" type="password" required
-           autocomplete="current-password">
-    <button class="btn btn-danger" type="submit">註銷帳號</button>
-  </form>
-</details>
+
+  <details class="danger-zone">
+    <summary>註銷帳號</summary>
+    <p class="small muted">
+      註銷後將無法再登入。你的歷史訂單會保留，但帳號無法復原。
+      還有進行中的訂單時不能註銷。
+    </p>
+    <form class="form" method="post" action="{{ url_for('member.deactivate') }}"
+          onsubmit="return confirm('確定要註銷帳號嗎？註銷後無法復原。');">
+      <label for="deactivate_password">輸入密碼確認</label>
+      <input id="deactivate_password" name="password" type="password" required
+             autocomplete="current-password">
+      <button class="btn btn-danger" type="submit">註銷帳號</button>
+    </form>
+  </details>
+</div>
 {% endblock %}

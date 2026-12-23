@@ -274,10 +274,3 @@ git reset --hard
 
 **想用 MySQL Workbench 或 DBeaver 連線**
 主機 `localhost`、連接埠 `3307`、帳號 `app`、密碼 `app_dev_password`、資料庫 `campus_food_delivery`。
-
----
-
-## 八、待全組確認
-
-- `orders.payment_id` 的格式：目前是 `INT UNSIGNED`、可為 NULL、不可重複，由後端產生。
-- 店家要不要登入：目前 `store` 沒有帳號密碼欄位，店家端頁面（管理菜單、出餐）需要另外決定登入方式。
