@@ -21,6 +21,10 @@
         {% endif %}
         <a href="{{ url_for('store.store_list') }}"
            {% if request.blueprint == 'store' and not endpoint.startswith('store.admin_') %}class="active"{% endif %}>店家列表</a>
+        {% if current_user and current_user.role == 'member' %}
+          <a href="{{ url_for('order.index') }}"
+             {% if request.blueprint == 'order' %}class="active"{% endif %}>我的訂單</a>
+        {% endif %}
       </nav>
       <div class="user-box">
         {% if current_user and current_user.role == 'member' %}
