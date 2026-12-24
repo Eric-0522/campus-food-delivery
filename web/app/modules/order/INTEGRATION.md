@@ -1,35 +1,96 @@
-# 組員 C 訂單串接
+# 組員 C｜拆單配送串接
 
-基準：order/feature，HEAD 3b72713（與 origin/main 相同）。C 只修改 order 模組。
+基準 main 23b8c54。原本 B 的 POST /stores/<store_id>/cart 仍在驗證會員及 CSRF 後呼叫
+`app.modules.order.routes.begin_order(store_id, items)`，傳入 item_id、quantity、note 的字典清單。
+正式結帳維持單一訂單、單一優惠券、一次外送費及餐點、地址快照。付款、出餐都不派單。
+B 拒單保留 cancelled + success 與原付款資訊，C 僅顯示退款待平台處理。顧客取消須無付款成功、
+無出餐、無已分配明細及無有效任務，仍檢查身分、所有權、CSRF 與原付款條件。
 
-## B 的既有呼叫
+## 共同 SQL（待團隊核准）
 
-- `begin_order(store_id, items)` 由 B 的 POST /stores/<store_id>/cart 直接呼叫。items 為 item_id、quantity、note 的 dict list；回傳 Flask render 或 redirect。B 已檢查 B CSRF；C 重驗會員、店家及品項，產生獨立 CSRF、30 分鐘簽章表單及 session nonce。此階段沒有訂單寫入。結帳頁顯示可用優惠券，選擇後即時顯示折抵及應付金額，顧客只需正式送出一次。確認交易重新鎖定資料並核對簽章中的價格、費用、所選地址及券；有變動才要求再次確認。成功後消耗 nonce；cookie session 無持久化 idempotency key，不能保證任意並行確認 exactly-once。
-- `check_prepared(order_id)` 由 B 的出餐 POST 交易提交後直接呼叫，不需要回傳值。C 驗證店家身分、狀態及訂單所有權，鎖定訂單、明細與配送紀錄。全部出餐、confirmed、付款條件成立且無配送歷史時建立一筆 pending delivery。其他正常狀態為 no-op；DB 錯誤向 B 傳遞，由 B 原本的 handler 處理。線上付款成功在同一交易內呼叫共用 `maybe_create_initial_delivery(cur, order_id)`，不透過店家 wrapper。訂單鎖與既有 UNIQUE 共同保護重複送出；DB 錯誤 rollback。
-- B 拒單保留 cancelled + success 及原付款資料；C 列表及詳情保留已取消、已付款，詳情顯示「退款待平台處理（本系統未實作退款）」。所有終止訂單禁止付款、重試、取消與初次派單。沒有退款執行或持久化退款資料。
+[split_delivery.sql](split_delivery.sql) 是既有 schema 的一次性 patch，請先在隔離環境檢查。
+C 負責 order_detail.delivery_id（可空的 INT UNSIGNED）、複合外鍵、出餐 CHECK 與禁止刪除
+已分配明細的 trigger。D 負責移除 delivery.uk_one_active_delivery_per_order，增加
+UNIQUE(order_id, delivery_id)。保留 generated active_order_id，但不能假定唯一。
+複合外鍵 ON DELETE/UPDATE RESTRICT，原主鍵及兩個外鍵保留，orders 維持 22 欄。
+整合初始化腳本時先建 delivery 再建 order_detail，刪表反向；先載入任務再回填明細。
+原 seed 1–8 對應 1、2、4、5、6、7、NULL、NULL，已取消的任務 3 保留。
+舊庫只回填全出餐且恰有一筆有效任務的訂單。上線前先查出未全出餐、已有多任務或
+無明細的舊任務，人工核對分配。DDL 會隱式提交，先備份、暫停寫入，使用具備建 trigger
+權限的帳號。既有正式資料庫不可直接跑初始化腳本。舊 schema 僅支援讀取單一有效任務；
+新版分配須先套用 patch。共同 SQL 與 B、D 須協調同時上線。
 
-## C 頁面及 A/E
+## 給 B
 
-- GET /orders/、GET /orders/<order_id>：本人訂單及交易快照、金額、有效配送。
-- POST /orders/checkout：正式確認（由 B 呼叫取得第一次結帳表單）。
-- GET/POST /orders/<order_id>/payment：顧客只有確認付款與失敗時的重新付款（POST action=pay），服務端模擬器預設成功，測試可替換模擬器結果驗證失敗。每次嘗試使用不同交易識別避免舊嘗試重送。
-- POST /orders/<order_id>/cancel：本人未成功付款且當前出餐數均為零，無有效任務，才允許取消。
-- 會員地址沿用 A；結帳列出所有有效優惠券，未達餐點消費門檻的選項停用並標示門檻。優惠券預驗沿用 E 的 check_coupon，正式鎖定重驗。評價由 review.index 進入。無地址時新增地址後回原菜單重行結帳。
+`from app.modules.order.services import assign_delivery_lines, OrderError`
 
-## D 後續契約
+`assign_delivery_lines(cur, *, order_id, store_id, line_nos) -> int`。
+cur 是呼叫端交易的 DictCursor。order_id 與登入店家 store_id 為正整數，line_nos 為
+同單不重複的正整數序號 list。每次只建一筆新 pending、driver_id=NULL 的任務，回傳 delivery_id。
+店家須 active 且擁有訂單。confirmed 的線上訂單需 success，COD 可 pending 或 success。
+每行須全部出餐、尚未分配。驗證失敗拋 OrderError，SQL 錯誤向外傳遞。務必讓例外離開
+交易區塊後再處理，避免提交半成品。B 負責登入、CSRF、店家身分及表單驗證。
 
-C 初次派送只建立 delivery(order_id, driver_id=NULL, status=pending)。D 接單使用既有 procedure；取餐需驗證全數出餐、有效任務、本人及訂單狀態。D 送達、COD 收款、完成訂單應在同一授權交易依 orders → detail → delivery 鎖定，只有送達且付款成功才可寫 completed/completed_at；COD 成功需同步 payment_status、finished_at。D 尚無路由，未新增跨模組公開 API 或假配送。取消任務後重派由 D 確認。C 不會自動重派。
+```python
+from app import auth, db
+from app.modules.order.services import assign_delivery_lines, OrderError
 
-## 測試
+# 在 B 已驗證的店家 POST 中
+try:
+    with db.transaction() as cur:
+        delivery_id = assign_delivery_lines(
+            cur, order_id=order_id, store_id=auth.current_user()["id"], line_nos=[1, 2])
+except OrderError as exc:
+    flash(str(exc), "warning")
+except db.DatabaseError:
+    flash("派送失敗，請重新確認", "danger")
+```
 
-開發期間使用獨立 Compose project、資料庫 volume 與 ports 驗證。自動化整合測試檔案已移除，以下保留當時實際執行的結果。
+同單第 3 行出餐後另開交易傳 [3]，應取得另一個 ID。重送 [1] 應拋 OrderError。
+舊 `check_prepared(order_id)` 保留為無操作通知。B 要新增選行派單，列出所有任務，
+移除單一 active_order_id JOIN 假設，避免金額重複；只限制已分配行不得減量或刪除，
+未分配行仍可更正。拒單要檢查全部任務與明細。
 
-實測 14 項成功：B 會員選餐及店家登入、正式確認、COD 部分出餐及全出餐、線上付款前後順序、失敗重試及舊頁重送、真實 B 拒單三分支、已付款禁止顧客取消、CSRF/他人訂單、E 券、未達門檻優惠券停用及後端阻擋、快照、報價變更和地址所有權、重複並行通知及出餐通知與付款並行初次派單、明細 CHECK 故障注入 rollback、跨店及售完直接呼叫驗證、配送歷史不重派、seed 1–8 及 E 評價頁 render、基本輸入限制。未測：完整 D 流程、每一種異常菜單/配送資料組合。測試資料保留在獨立 volume。
+## 給 D
 
-## 待團隊確認
+`from app.modules.order.services import all_lines_delivered`
 
-- 出餐減回零的歷史語意，當前只能檢查現值。
-- payment_id 格式（C 保持 NULL）、零元訂單規則（目前阻擋）、D 重派與完成及收款介面。
-- D 尚未實作，完整配送驗收待後續。
-- B 的 store.password_hash 及 phone UNIQUE 已合併，舊 README/關聯圖仍待團隊同步。實際本機 DB MySQL 8.0.46 已有 password_hash。
-- 全站「我的訂單」導覽入口由全組協調，目前可使用 /orders/。退款不屬本次實作。
+`all_lines_delivered(order_id, lines, deliveries, *, delivering_id=None) -> bool`。
+傳入同一交易中鎖定的整單資料，lines 為字典序列，每行含 order_id、line_no、quantity、
+prepared_quantity、delivery_id（整數或 None）；deliveries 為字典序列，每筆含 order_id、
+delivery_id、status。純判斷，不讀寫 DB。未分配、未全出餐、跨單、缺任務、指向取消任務、
+有效空任務或尚未全部送達都回 False。未被引用的取消歷史忽略。
+delivering_id 僅可預判當前有明細的同單 picked_up 任務。D 先驗證外送員、任務所有權及狀態。
+
+```python
+from app import db
+from app.modules.order.services import all_lines_delivered, lock_order, locked_lines, locked_deliveries
+
+with db.transaction() as cur:
+    order = lock_order(cur, order_id)
+    lines = locked_lines(cur, order_id)
+    tasks = locked_deliveries(cur, order_id)
+    last_batch = all_lines_delivered(order_id, lines, tasks, delivering_id=delivery_id)
+    # D 在此交易內驗證並寫入送達，按團隊決議處理 COD，再重新讀取。
+    tasks = locked_deliveries(cur, order_id)
+    order = lock_order(cur, order_id)
+    ready = (order["status"] == "confirmed" and order["payment_status"] == "success"
+             and all_lines_delivered(order_id, lines, tasks))
+    # 僅 ready 時由 D 更新 completed / completed_at。
+```
+
+例如兩組任務分別為 delivered、picked_up，傳第二組 ID 為 True，不傳則 False。
+收款仍須成功。COD 最後一批收整單金額是建議，待全組決定。
+D 的任務頁與取餐只讀該任務的明細（order_id + delivery_id），送達時重新判斷全單。
+放棄重派須在同一交易保留舊 cancelled、建立新 pending、將舊任務全部明細轉移到新 ID，
+檢查更新筆數，其他分組保持原樣。所有寫入依 orders → order_detail → delivery 鎖定。
+現有 sp_accept_delivery 先鎖 driver 再更新 delivery，D 須核對鎖順序、接單上限與並行安全，
+避免內部 START TRANSACTION/COMMIT 切斷呼叫端交易。舊 D 送達會直接完成整單，須先改版。
+
+## 隔離測試紀錄
+
+測試程式保留於本機，以下為開發期間的驗證結果。
+
+MySQL 8.0.46，6 組測試通過。使用真實 B 購物車、出餐及 C 付款、取消、優惠券、頁面，
+直接呼叫分配服務，驗證分組、並行、跨單外鍵及回滾。重派及送達資料由測試 fixture 建立，
+未操作 D 外送流程。評價連至 E 現有 /reviews/，以任務編號辨識。正式驗收待 B、D 及共用 SQL 整合。

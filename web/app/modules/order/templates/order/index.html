@@ -3,5 +3,5 @@
 {% block head %}<link rel="stylesheet" href="{{ url_for('order.static', filename='order.css') }}">{% endblock %}
 {% block content %}<nav class="order-nav"><a href="{{ url_for('store.store_list') }}">店家列表</a></nav><h1>我的訂單</h1>
 {% for o in orders %}<article class="order-card"><div class="order-row"><h2><a href="{{ url_for('order.detail', order_id=o.order_id) }}">#{{ o.order_id }} {{ o.store_name }}</a></h2><strong>{{ order_labels[o.status] }}</strong></div>
-<p>{{ o.created_at }} · {{ methods[o.payment_method] }} · {{ payment_labels[o.payment_status] }}</p><strong>NT$ {{ o.total_amount if o.total_amount is not none else '待確認' }}</strong></article>
+<p>{{ o.created_at }}{% if o.status != "cancelled" %} · {{ o.progress }}{% endif %} · {{ methods[o.payment_method] }} · {{ payment_labels[o.payment_status] }}</p><strong>NT$ {{ o.total_amount if o.total_amount is not none else '待確認' }}</strong></article>
 {% else %}<p>目前沒有訂單。</p>{% endfor %}{% endblock %}
