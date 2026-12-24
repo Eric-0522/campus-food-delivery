@@ -50,7 +50,7 @@ def index():
         SELECT
             d.delivery_id,
             d.order_id,
-            d.driver_id,
+            dv.name AS driver_name,
             d.delivered_at,
             s.name AS store_name
         FROM delivery d
@@ -58,6 +58,8 @@ def index():
             ON o.order_id = d.order_id
         JOIN store s
             ON s.store_id = o.store_id
+                    JOIN driver dv
+            ON dv.driver_id = d.driver_id
         LEFT JOIN delivery_review dr
             ON dr.delivery_id = d.delivery_id
         WHERE o.member_id = %s
