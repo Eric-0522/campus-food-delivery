@@ -118,6 +118,20 @@ def _get_own_address(address_id):
     return row
 
 
+def _sync_own_phone(cur, member_id, names, phone):
+    """把收件人是會員本人的地址都改成同一支電話，回傳更新筆數；其他收件人不受影響。"""
+    cur.execute(
+        "UPDATE member_address SET recipient_phone = %s "
+        "WHERE member_id = %s AND recipient_name IN %s AND recipient_phone <> %s",
+        (phone, member_id, names, phone),
+    )
+    return cur.rowcount
+
+
+def _synced_message(message, synced):
+    return f"{message}，並同步更新 {synced} 個地址的收件人電話" if synced else message
+
+
 # ---------------------------------------------------------------------
 # 註冊、登入、登出
 # ---------------------------------------------------------------------
@@ -217,15 +231,22 @@ def profile_edit():
                               exclude_id=member_id)
         if not errors:
             try:
-                db.execute(
-                    "UPDATE member SET name = %s, phone = %s, student_id = %s WHERE member_id = %s",
-                    (form["name"], form["phone"], form["student_id"] or None, member_id),
-                )
+                synced = 0
+                # 會員資料和地址電話放在同一個交易，避免只更新一半
+                with db.transaction() as cur:
+                    cur.execute(
+                        "UPDATE member SET name = %s, phone = %s, student_id = %s WHERE member_id = %s",
+                        (form["name"], form["phone"], form["student_id"] or None, member_id),
+                    )
+                    if form["phone"] != member["phone"]:
+                        # 姓名可能同時修改，所以新、舊姓名都算本人
+                        synced = _sync_own_phone(cur, member_id, (member["name"], form["name"]),
+                                                 form["phone"])
             except db.DatabaseError as e:
                 errors.append(db.error_message(e))
             else:
                 session["name"] = form["name"]   # 讓頁首顯示新名字
-                flash("個人資料已更新", "success")
+                flash(_synced_message("個人資料已更新", synced), "success")
                 return redirect(url_for("member.profile"))
 
     return render_template("member/profile_edit.html", form=form, email=member["email"],
@@ -306,6 +327,18 @@ def addresses():
 @auth.member_required
 def address_new():
     member_id = auth.current_user()["id"]
+    # 電話優先帶入本人地址目前使用的號碼，避免新增時把其他地址同步回舊電話
+    me = db.query_one(
+        """
+        SELECT m.name,
+               COALESCE((SELECT a.recipient_phone FROM member_address a
+                         WHERE a.member_id = m.member_id AND a.recipient_name = m.name
+                         ORDER BY a.address_id DESC LIMIT 1), m.phone) AS phone
+        FROM member m
+        WHERE m.member_id = %s
+        """,
+        (member_id,),
+    )
     errors = []
 
     if request.method == "POST":
@@ -314,6 +347,7 @@ def address_new():
         _validate_address(form, errors)
         if not errors:
             try:
+                synced = 0
                 # 要設為預設時，先取消舊的預設再新增，兩步放在同一個交易
                 with db.transaction() as cur:
                     if set_default:
@@ -334,14 +368,16 @@ def address_new():
                          form["building_room"] or None, form["delivery_note"] or None,
                          set_default),
                     )
+                    if form["recipient_name"] == me["name"]:
+                        synced = _sync_own_phone(cur, member_id, (me["name"],),
+                                                 form["recipient_phone"])
             except db.DatabaseError as e:
                 errors.append(db.error_message(e))
             else:
-                flash("地址已新增", "success")
+                flash(_synced_message("地址已新增", synced), "success")
                 return redirect(url_for("member.addresses"))
     else:
         # 預先帶入會員本人的姓名、手機
-        me = db.query_one("SELECT name, phone FROM member WHERE member_id = %s", (member_id,))
         form = {f: "" for f in ADDRESS_FIELDS}
         form.update(recipient_name=me["name"], recipient_phone=me["phone"], city="臺北市")
         set_default = False
@@ -350,6 +386,7 @@ def address_new():
                                (member_id,))["n"] > 0
     return render_template("member/address_form.html", form=form, errors=errors,
                            set_default=set_default, is_default=False, is_first=not has_address,
+                           my_name=me["name"],
                            cities=CITIES, labels=ADDRESS_LABELS, address_id=None)
 
 
@@ -358,6 +395,7 @@ def address_new():
 def address_edit(address_id):
     member_id = auth.current_user()["id"]
     address = _get_own_address(address_id)
+    my_name = db.query_one("SELECT name FROM member WHERE member_id = %s", (member_id,))["name"]
     form = {f: address[f] or "" for f in ADDRESS_FIELDS}
     errors = []
     set_default = False
@@ -368,29 +406,38 @@ def address_edit(address_id):
         _validate_address(form, errors)
         if not errors:
             try:
-                db.execute(
-                    """
-                    UPDATE member_address
-                       SET label = %s, recipient_name = %s, recipient_phone = %s, city = %s,
-                           district = %s, street_address = %s, building_room = %s,
-                           delivery_note = %s
-                     WHERE address_id = %s AND member_id = %s
-                    """,
-                    (form["label"], form["recipient_name"], form["recipient_phone"], form["city"],
-                     form["district"], form["street_address"], form["building_room"] or None,
-                     form["delivery_note"] or None, address_id, member_id),
-                )
+                synced = 0
+                with db.transaction() as cur:
+                    cur.execute(
+                        """
+                        UPDATE member_address
+                           SET label = %s, recipient_name = %s, recipient_phone = %s, city = %s,
+                               district = %s, street_address = %s, building_room = %s,
+                               delivery_note = %s
+                         WHERE address_id = %s AND member_id = %s
+                        """,
+                        (form["label"], form["recipient_name"], form["recipient_phone"],
+                         form["city"], form["district"], form["street_address"],
+                         form["building_room"] or None, form["delivery_note"] or None,
+                         address_id, member_id),
+                    )
+                    # 只有電話（或收件人）真的改了才同步，單純改地址內容不影響其他地址
+                    changed = (form["recipient_phone"] != address["recipient_phone"]
+                               or form["recipient_name"] != address["recipient_name"])
+                    if changed and form["recipient_name"] == my_name:
+                        synced = _sync_own_phone(cur, member_id, (my_name,),
+                                                 form["recipient_phone"])
                 if set_default and not address["is_default"]:
                     db.call_proc("sp_set_default_address", (member_id, address_id))
             except db.DatabaseError as e:
                 errors.append(db.error_message(e))
             else:
-                flash("地址已更新", "success")
+                flash(_synced_message("地址已更新", synced), "success")
                 return redirect(url_for("member.addresses"))
 
     return render_template("member/address_form.html", form=form, errors=errors,
                            set_default=set_default, is_default=address["is_default"],
-                           is_first=False, cities=CITIES, labels=ADDRESS_LABELS,
+                           is_first=False, my_name=my_name, cities=CITIES, labels=ADDRESS_LABELS,
                            address_id=address_id)
 
 

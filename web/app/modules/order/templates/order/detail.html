@@ -1,15 +1,27 @@
 {% extends "base.html" %}
 {% block title %}訂單 #{{ order.order_id }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('order.static', filename='order.css') }}">{% endblock %}
+{% macro show_lines(lines) %}
+{% for line in lines %}<div class="order-row"><span>{{ line.item_name_snapshot }} × {{ line.quantity }}（每份 NT$ {{ line.unit_price }}）<small>已出餐 {{ line.prepared_quantity }}/{{ line.quantity }}{% if line.note %} · {{ line.note }}{% endif %}</small></span><strong>NT$ {{ line.unit_price * line.quantity }}</strong></div>{% endfor %}
+{% endmacro %}
 {% block content %}<nav class="order-nav"><a href="{{ url_for('order.index') }}">我的訂單</a> · <a href="{{ url_for('store.store_list') }}">店家列表</a></nav>
 <h1>訂單 #{{ order.order_id }}</h1><section class="order-card"><h2>{{ order.store_name }}</h2><p>{{ order_labels[order.status] }} · {{ order.created_at }}</p>
-{% for line in lines %}<div class="order-row"><span>{{ line.item_name_snapshot }} × {{ line.quantity }}（每份 NT$ {{ line.unit_price }}）<small>已出餐 {{ line.prepared_quantity }}/{{ line.quantity }}{% if line.note %} · {{ line.note }}{% endif %}</small></span><strong>NT$ {{ line.unit_price * line.quantity }}</strong></div>{% endfor %}
 <div class="order-row">餐點小計 <strong>NT$ {{ order.item_subtotal }}</strong></div><div class="order-row">外送費 <strong>NT$ {{ order.delivery_fee }}</strong></div><div class="order-row">優惠折抵 <strong>− NT$ {{ order.discount_amount }}</strong></div><div class="order-row order-total">應付金額 <strong>NT$ {{ order.total_amount }}</strong></div></section>
 <section class="order-card"><h2>配送資訊</h2><p>{{ order.recipient_name }} {{ order.recipient_phone }}</p><p>{{ order.delivery_address }}</p><p>{{ order.delivery_note or '' }}</p>
-{% if order.status != 'cancelled' %}<p>{{ delivery_labels.get(order.delivery_status, '等待重新安排' if order.had_delivery else '尚未派單') }} {{ order.driver_name or '' }}</p>{% endif %}</section>
+{% if unassigned %}
+<h3>未分配餐點</h3>{{ show_lines(unassigned) }}
+{% endif %}
+{% for task in tasks %}
+<h3>外送任務 #{{ task.delivery_id }} · {{ delivery_labels.get(task.status, '已取消') }}</h3>
+{% if task.driver_name %}<p>外送員：{{ task.driver_name }}</p>{% endif %}
+{{ show_lines(groups[task.delivery_id]) }}
+{% if order.status != 'cancelled' and task.status == 'delivered' and not task.delivery_review_id %}
+<a href="{{ url_for('review.index') }}">評價外送任務 #{{ task.delivery_id }}</a>
+{% endif %}
+{% endfor %}</section>
 <section class="order-card"><h2>付款資訊</h2><p>{{ methods[order.payment_method] }} · {{ payment_labels[order.payment_status] }}</p>
 {% if order.transaction_no %}<p>交易編號 {{ order.transaction_no }}</p>{% endif %}{% if order.finished_at %}<p>付款結束時間 {{ order.finished_at }}</p>{% endif %}
 {% if order.status == 'cancelled' and order.payment_status == 'success' %}<p class="order-warning">訂單已取消／已付款，退款待平台處理（本系統未實作退款）</p>{% endif %}
 {% if can_pay %}<a class="btn btn-primary" href="{{ url_for('order.payment', order_id=order.order_id) }}">前往付款{% if order.payment_status == 'failed' %}／重試{% endif %}</a>{% endif %}
 {% if can_cancel %}<form method="post" action="{{ url_for('order.cancel', order_id=order.order_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn">取消訂單</button></form>{% endif %}
-{% if order.status == 'completed' and (not order.review_id or (order.delivery_status == 'delivered' and not order.delivery_review_id)) %}<a href="{{ url_for('review.index') }}">前往評價</a>{% endif %}</section>{% endblock %}
+{% if order.status == 'completed' and not order.review_id %}<a href="{{ url_for('review.index') }}">前往評價</a>{% endif %}</section>{% endblock %}

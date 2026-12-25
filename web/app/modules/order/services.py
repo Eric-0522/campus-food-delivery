@@ -115,24 +115,67 @@ def locked_lines(cur, order_id):
 
 
 def locked_deliveries(cur, order_id):
-    cur.execute("SELECT * FROM delivery WHERE order_id=%s FOR UPDATE", (order_id,))
+    cur.execute("SELECT * FROM delivery WHERE order_id=%s ORDER BY delivery_id FOR UPDATE", (order_id,))
     return cur.fetchall()
 
 
-def maybe_create_initial_delivery(cur, order_id):
+def assign_delivery_lines(cur, *, order_id, store_id, line_nos):
+    """Create one pending task. The caller owns the transaction and must roll back on error."""
+    if any(type(value) is not int or value <= 0 for value in (order_id, store_id)):
+        raise OrderError("訂單或店家編號錯誤")
+    if (not isinstance(line_nos, list) or not line_nos
+            or any(type(n) is not int or not 1 <= n <= 65535 for n in line_nos)
+            or len(set(line_nos)) != len(line_nos)):
+        raise OrderError("請選擇不重複的明細序號")
     order = lock_order(cur, order_id)
-    if not order or order["status"] != "confirmed":
-        return False
+    if not order or order["store_id"] != store_id:
+        raise OrderError("找不到此店家的訂單")
+    lines = {line["line_no"]: line for line in locked_lines(cur, order_id)}
+    locked_deliveries(cur, order_id)
+    cur.execute("SELECT status FROM store WHERE store_id=%s FOR UPDATE", (store_id,))
+    if (cur.fetchone() or {}).get("status") != "active":
+        raise OrderError("店家狀態異常")
     allowed = ("pending", "success") if order["payment_method"] == "cash_on_delivery" else ("success",)
-    if order["payment_status"] not in allowed:
-        return False
-    lines = locked_lines(cur, order_id)
-    if not lines or any(l["prepared_quantity"] != l["quantity"] for l in lines):
-        return False
-    if locked_deliveries(cur, order_id):
-        return False
+    if order["status"] != "confirmed" or order["payment_status"] not in allowed:
+        raise OrderError("訂單或付款狀態不允許派送")
+    for number in line_nos:
+        line = lines.get(number)
+        if not line or line["delivery_id"] is not None or line["prepared_quantity"] != line["quantity"]:
+            raise OrderError("明細不存在、已分配或尚未全部出餐")
     cur.execute("INSERT INTO delivery(order_id,driver_id,status) VALUES (%s,NULL,'pending')", (order_id,))
-    return True
+    delivery_id = cur.lastrowid
+    for number in line_nos:
+        cur.execute("""UPDATE order_detail SET delivery_id=%s
+            WHERE order_id=%s AND line_no=%s AND delivery_id IS NULL
+            AND prepared_quantity=quantity""", (delivery_id, order_id, number))
+        if cur.rowcount != 1:
+            raise OrderError("分配失敗，請重新確認明細")
+    return delivery_id
+
+
+def all_lines_delivered(order_id, lines, deliveries, *, delivering_id=None) -> bool:
+    """Check the full locked order snapshot, optionally projecting one pickup to delivery."""
+    if not lines:
+        return False
+    active = {}
+    for task in deliveries:
+        if task["order_id"] != order_id or task["status"] == "cancelled":
+            continue
+        active[task["delivery_id"]] = task["status"]
+    assigned = set()
+    for line in lines:
+        task_id = line.get("delivery_id")
+        if (line["order_id"] != order_id or line["quantity"] <= 0
+                or line["prepared_quantity"] != line["quantity"]
+                or task_id is None or task_id not in active):
+            return False
+        assigned.add(task_id)
+    if assigned != active.keys():
+        return False
+    if delivering_id is not None and (type(delivering_id) is not int or active.get(delivering_id) != "picked_up"):
+        return False
+    return all(status == "delivered" or task_id == delivering_id
+               for task_id, status in active.items())
 
 
 def can_pay(order):
@@ -146,5 +189,6 @@ def can_cancel(order, lines, deliveries):
             and not (order["payment_method"] != "cash_on_delivery"
                      and order["payment_status"] == "pending" and order["transaction_no"]
                      and not order["transaction_no"].startswith("C-SIM-"))
-            and bool(lines) and all(l["prepared_quantity"] == 0 for l in lines)
+            and bool(lines) and all(l["prepared_quantity"] == 0 and l.get("delivery_id") is None
+                                    for l in lines)
             and not any(d["status"] != "cancelled" for d in deliveries))
