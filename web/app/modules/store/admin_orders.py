@@ -70,7 +70,7 @@ def _split_ready():
 
 
 def _attach_deliveries(orders, split_ready):
-    """替每筆訂單加上 lines（明細）與 tasks（外送任務，可能有多個）。
+    """替每筆訂單加上 lines（明細）與 tasks（全部外送任務，包含外送員已放棄的）。
 
     每行明細再加上 task（負責的外送任務，還沒派送是 None）與 done（是否已出齊）；
     訂單加上 undispatched（還沒派送的明細）與 can_dispatch（訂單和付款狀態能不能派送）。
@@ -110,8 +110,6 @@ def _attach_deliveries(orders, split_ready):
         order["lines"].append(line)
 
     for order in orders:
-        # 放棄的任務在重新派單後不再負責任何餐點，不用顯示
-        order["tasks"] = [t for t in order["tasks"] if t["status"] != "cancelled" or t["lines"]]
         order["undispatched"] = [l for l in order["lines"] if l["task"] is None]
         # 規則與 assign_delivery_lines 相同，這裡只決定畫面；真正派送時 C 會在交易裡再檢查一次
         order["can_dispatch"] = split_ready and order["status"] == "confirmed" and (
@@ -170,6 +168,9 @@ def admin_orders():
     for o in orders:
         o["total_amount"] = o["item_subtotal"] - o["discount_amount"] + o["delivery_fee"]
     _attach_deliveries(orders, _split_ready())
+    for o in orders:
+        # 列表空間小，不列已經重新派單的舊任務；訂單內容頁才會列出全部
+        o["tasks"] = [t for t in o["tasks"] if t["status"] != "cancelled" or t["lines"]]
 
     return render_template("store/admin/orders.html", orders=orders, counts=counts,
                            tab=tab, tabs=ORDER_TABS, page=page, pages=pages)
@@ -211,7 +212,7 @@ def admin_order_detail(order_id):
     if is_active:
         if prepared > 0:
             reject_block = "已經開始出餐，不能拒單。"
-        elif order["tasks"]:
+        elif any(t["status"] != "cancelled" for t in order["tasks"]):
             reject_block = "已經派出外送任務，不能拒單。"
 
     dispatch_block = None

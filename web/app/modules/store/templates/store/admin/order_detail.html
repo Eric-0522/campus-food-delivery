@@ -108,7 +108,7 @@
         <li>{{ line.item_name_snapshot }} ×{{ line.quantity }}
           {%- if line.note %}<span class="small muted">（{{ line.note }}）</span>{% endif %}</li>
       {% else %}
-        <li class="muted">沒有餐點</li>
+        <li class="muted">{{ "已不負責任何餐點" if t.status == "cancelled" else "沒有餐點" }}</li>
       {% endfor %}
     </ul>
   </section>
@@ -116,7 +116,7 @@
 
   {% if is_active and undispatched %}
   <section class="card dispatch-card">
-    <div class="card-head"><h3>{{ "派送剩下的餐點" if tasks else "派送餐點" }}</h3></div>
+    <div class="card-head"><h3>{{ "派送剩下的餐點" if undispatched|length < lines|length else "派送餐點" }}</h3></div>
     {% if dispatch_block %}
       <p class="small muted">{{ dispatch_block }}</p>
     {% else %}
