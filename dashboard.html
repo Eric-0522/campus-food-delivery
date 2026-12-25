@@ -1,0 +1,173 @@
+{% extends "delivery/_layout.html" %}
+{% set active_page = "dashboard" %}
+{% block title %}外送員工作台{% endblock %}
+
+{% block delivery_content %}
+{% import "delivery/_macros.html" as m with context %}
+
+{# ---------- 外送員狀態 ---------- #}
+<section class="card driver-card{% if driver.status == 'online' %} is-online{% endif %}">
+  <div class="driver-head">
+    <div>
+      <h1>{{ driver.name }}</h1>
+      <p class="muted small">{{ TRANSPORTATION[driver.transportation] }}{% if driver.car_number %}・{{ driver.car_number }}{% endif %}・{{ driver.phone }}</p>
+    </div>
+    <span class="badge status-badge {% if driver.status == 'online' %}badge-ok{% else %}badge-muted{% endif %}">
+      {{ DRIVER_STATUSES[driver.status] }}
+    </span>
+  </div>
+
+  <ul class="driver-stats">
+    <li><strong>{{ my_tasks|length }}／{{ MAX_ACTIVE_TASKS }}</strong><span>進行中任務</span></li>
+    <li><strong>{{ pending|length }}</strong><span>待接單</span></li>
+    <li><strong>{{ delivered_today }}</strong><span>今天完成</span></li>
+  </ul>
+
+  <form method="post" action="{{ url_for('delivery.set_status') }}">
+    {% include "delivery/_csrf.html" %}
+    {% if driver.status == 'online' %}
+      <input type="hidden" name="online" value="0">
+      <button class="btn btn-secondary" type="submit">離線休息</button>
+    {% else %}
+      <input type="hidden" name="online" value="1">
+      <button class="btn" type="submit">上線接單</button>
+    {% endif %}
+  </form>
+</section>
+
+{# ---------- 我的任務（已接單、配送中） ---------- #}
+<p class="refresh-note small muted">每 {{ AUTO_REFRESH_SECONDS }} 秒自動更新</p>
+
+<h2>我的任務</h2>
+{% if my_tasks %}
+  <div class="task-list">
+    {% for t in my_tasks %}
+      <article class="card task-card">
+        <div class="task-head">
+          <span class="badge status-{{ t.status }}">{{ TASK_STATUSES[t.status] }}</span>
+          <a class="task-title" href="{{ url_for('delivery.task', delivery_id=t.delivery_id) }}">
+            任務 #{{ t.delivery_id }}・訂單 #{{ t.order_id }}
+          </a>
+          {{ m.split_badge(t) }}
+          <span class="muted small">接單 {{ fmt_time(t.accepted_at) }}</span>
+        </div>
+
+        <ol class="route">
+          <li class="route-step{% if t.status == 'accepted' %} is-current{% else %} is-done{% endif %}">
+            <span class="route-label">取餐</span>
+            <div>
+              <strong>{{ t.store_name }}</strong>
+              <a class="small" href="tel:{{ t.store_phone }}">{{ t.store_phone }}</a><br>
+              <a class="small" href="{{ map_url(t.pickup_address) }}" target="_blank" rel="noopener">{{ t.pickup_address }}</a>
+            </div>
+          </li>
+          <li class="route-step{% if t.status == 'picked_up' %} is-current{% endif %}">
+            <span class="route-label">送達</span>
+            <div>
+              <strong>{{ t.recipient_name }}</strong>
+              <a class="small" href="tel:{{ t.recipient_phone }}">{{ t.recipient_phone }}</a><br>
+              <a class="small" href="{{ map_url(t.delivery_address) }}" target="_blank" rel="noopener">{{ t.delivery_address }}</a>
+              {% if t.delivery_note %}<div class="note small">備註：{{ t.delivery_note }}</div>{% endif %}
+            </div>
+          </li>
+        </ol>
+
+        <p class="small item-summary">這趟要送：{{ t.item_summary or '—' }}</p>
+        {{ m.payment_line(t) }}
+
+        <div class="actions">
+          {{ m.task_actions(t, url_for('delivery.dashboard')) }}
+          <a class="small" href="{{ url_for('delivery.task', delivery_id=t.delivery_id) }}">
+            查看明細{% if t.status == 'accepted' %}／放棄任務{% endif %}
+          </a>
+        </div>
+      </article>
+    {% endfor %}
+  </div>
+{% else %}
+  <p class="card empty">目前沒有進行中的任務</p>
+{% endif %}
+
+{# ---------- 待接單 ---------- #}
+<h2>待接單</h2>
+
+{% if driver.status != 'online' %}
+  <p class="hint-box">上線後才能接單</p>
+{% elif my_tasks|length >= MAX_ACTIVE_TASKS %}
+  <p class="hint-box">已達 {{ MAX_ACTIVE_TASKS }} 筆上限，送達後才能再接</p>
+{% endif %}
+
+{% if pending %}
+  <div class="card-grid">
+    {% for p in pending %}
+      <article class="card pending-card">
+        <div class="task-head">
+          <strong>{{ p.store_name }}</strong>
+          {{ m.split_badge(p) }}
+          <span class="muted small">等了 {{ p.waiting_minutes }} 分鐘</span>
+        </div>
+        <p class="small"><span class="route-label">取餐</span>{{ p.pickup_address }}</p>
+        <p class="small"><span class="route-label">送達</span>{{ p.delivery_address }}</p>
+        <p class="small item-summary">{{ p.item_summary or '—' }}</p>
+        <p class="small">
+          {{ p.item_count or 0 }} 份餐點・
+          {% if p.cash_to_collect %}
+            <span class="cash-text">貨到付款，收現 NT$ {{ p.cash_to_collect }}</span>
+          {% elif p.payment_method == 'cash_on_delivery' and p.payment_status == 'pending' %}
+            <span class="muted">貨到付款，由最後送達的外送員收現</span>
+          {% else %}
+            <span class="muted">已線上付款</span>
+          {% endif %}
+        </p>
+        {% if p.abandoned_by_me %}
+          <p class="small muted">你放棄過這筆，無法再接</p>
+        {% else %}
+          <form method="post" action="{{ url_for('delivery.accept', delivery_id=p.delivery_id) }}">
+            {% include "delivery/_csrf.html" %}
+            <button class="btn btn-small" type="submit"{% if not can_accept %} disabled{% endif %}>接單</button>
+          </form>
+        {% endif %}
+      </article>
+    {% endfor %}
+  </div>
+{% else %}
+  <p class="card empty">目前沒有待接單</p>
+{% endif %}
+
+{# ---------- 今天結束的任務（已送達、已放棄） ---------- #}
+<div class="section-head">
+  <h2>今天結束的任務</h2>
+  <a class="small" href="{{ url_for('delivery.history') }}">全部外送紀錄 →</a>
+</div>
+{% if finished_today %}
+  <ul class="finished-list">
+    {% for f in finished_today %}
+      <li class="card">
+        <span class="badge status-{{ f.status }}">{{ TASK_STATUSES[f.status] }}</span>
+        <a href="{{ url_for('delivery.task', delivery_id=f.delivery_id) }}">任務 #{{ f.delivery_id }}・訂單 #{{ f.order_id }}</a>
+        <span>{{ f.store_name }}</span>
+        <span class="small muted">
+          {% if f.status == 'delivered' %}{{ fmt_time(f.delivered_at) }} 送達
+          {% else %}{{ fmt_time(f.cancelled_at) }} 放棄・{{ f.cancel_reason }}{% endif %}
+        </span>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="card empty">今天還沒有結束的任務</p>
+{% endif %}
+
+<script>
+  // 每隔一段時間重新載入工作台，看到最新的待接單；正在填寫、勾選或視窗沒顯示時暫停
+  (function () {
+    var seconds = {{ AUTO_REFRESH_SECONDS }};
+    setInterval(function () {
+      if (document.hidden) return;
+      var el = document.activeElement;
+      if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      if (document.querySelector('input[type="checkbox"]:checked')) return;
+      window.location.href = "{{ url_for('delivery.dashboard') }}";
+    }, seconds * 1000);
+  })();
+</script>
+{% endblock %}

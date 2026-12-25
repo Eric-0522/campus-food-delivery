@@ -1,0 +1,157 @@
+{% extends "delivery/_layout.html" %}
+{% set active_page = "dashboard" if t.status in ('accepted', 'picked_up') else "history" %}
+{% block title %}任務 #{{ t.delivery_id }}｜外送員{% endblock %}
+
+{% block delivery_content %}
+{% import "delivery/_macros.html" as m with context %}
+{% set is_active = t.status in ('accepted', 'picked_up') %}
+
+<p class="back-link small">
+  {% if is_active %}<a href="{{ url_for('delivery.dashboard') }}">← 回工作台</a>
+  {% else %}<a href="{{ url_for('delivery.history') }}">← 回外送紀錄</a>{% endif %}
+</p>
+
+<div class="page-head">
+  <h1>任務 #{{ t.delivery_id }}</h1>
+  <span class="badge status-{{ t.status }}">{{ TASK_STATUSES[t.status] }}</span>
+  {{ m.split_badge(t) }}
+</div>
+<p class="muted small">訂單 #{{ t.order_id }}・下單時間 {{ fmt_time(t.ordered_at) }}</p>
+
+{% if t.status == 'cancelled' %}
+  <p class="hint-box">你在 {{ fmt_time(t.cancelled_at) }} 放棄了這筆任務。原因：{{ t.cancel_reason }}</p>
+{% elif t.task_count and t.task_count > 1 %}
+  <p class="hint-box">這筆訂單的品項分成 {{ t.task_count }} 趟，由不同外送員同時配送。你只負責下面「這趟要送的餐點」，
+    全部送達後訂單才會完成。</p>
+{% endif %}
+
+{% if is_active %}
+  <section class="card task-card">
+    {{ m.payment_line(t) }}
+    {{ m.task_actions(t, request.path) }}
+  </section>
+{% endif %}
+
+<div class="detail-grid">
+  <section class="card">
+    <h3>取餐地點</h3>
+    <p><strong>{{ t.store_name }}</strong></p>
+    <p class="small">
+      <a href="{{ map_url(t.pickup_address) }}" target="_blank" rel="noopener">{{ t.pickup_address }}</a><br>
+      電話 <a href="tel:{{ t.store_phone }}">{{ t.store_phone }}</a>
+    </p>
+  </section>
+
+  <section class="card">
+    <h3>送達地點</h3>
+    {# 收件人姓名、電話只在配送期間顯示，任務結束後就不再顯示 #}
+    {% if is_active %}
+      <p><strong>{{ t.recipient_name }}</strong> <a href="tel:{{ t.recipient_phone }}">{{ t.recipient_phone }}</a></p>
+    {% endif %}
+    <p class="small">
+      <a href="{{ map_url(t.delivery_address) }}" target="_blank" rel="noopener">{{ t.delivery_address }}</a>
+    </p>
+    {% if t.delivery_note %}<p class="note small">備註：{{ t.delivery_note }}</p>{% endif %}
+  </section>
+</div>
+
+<h2>這趟要送的餐點</h2>
+{% if not lines %}
+  <p class="card empty">{% if t.status == 'cancelled' %}放棄後，這趟的餐點已轉給重新派單的任務{% else %}這筆任務沒有餐點，請聯絡店家{% endif %}</p>
+{% else %}
+<div class="table-wrap">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>品項</th><th class="num">數量</th>
+        {% if t.status == 'accepted' %}<th class="num">店家已出餐</th>{% endif %}
+        <th>備註</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for l in lines %}
+        <tr>
+          <td>{{ l.item_name_snapshot }}</td>
+          <td class="num">{{ l.quantity }}</td>
+          {% if t.status == 'accepted' %}
+            <td class="num{% if l.prepared_quantity < l.quantity %} warn-text{% endif %}">{{ l.prepared_quantity }}</td>
+          {% endif %}
+          <td class="small">{{ l.note or '' }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="detail-grid">
+  <section class="card">
+    <h3>整筆訂單金額</h3>
+    <ul class="stat-list">
+      <li><span>餐點小計</span><strong>NT$ {{ t.item_subtotal }}</strong></li>
+      {% if t.discount_amount %}<li><span>優惠折抵</span><strong>− NT$ {{ t.discount_amount }}</strong></li>{% endif %}
+      <li><span>外送費</span><strong>NT$ {{ t.delivery_fee }}</strong></li>
+      <li><span>應付總額</span><strong>NT$ {{ t.total_amount }}</strong></li>
+      <li><span>付款方式</span><strong>{{ PAYMENT_METHODS[t.payment_method] }}</strong></li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h3>時間紀錄</h3>
+    <ul class="stat-list">
+      <li><span>派單</span><strong>{{ fmt_time(t.created_at) }}</strong></li>
+      <li><span>接單</span><strong>{{ fmt_time(t.accepted_at) }}</strong></li>
+      <li><span>取餐</span><strong>{{ fmt_time(t.picked_up_at) }}</strong></li>
+      {% if t.status == 'cancelled' %}
+        <li><span>放棄</span><strong>{{ fmt_time(t.cancelled_at) }}</strong></li>
+      {% else %}
+        <li><span>送達</span><strong>{{ fmt_time(t.delivered_at) }}</strong></li>
+      {% endif %}
+    </ul>
+  </section>
+</div>
+
+<h2>這筆訂單的外送任務</h2>
+<ol class="dispatch-list">
+  {% for d in dispatches %}
+    <li class="{% if d.delivery_id == t.delivery_id %}is-this{% endif %}">
+      <strong>任務 #{{ d.delivery_id }}</strong>
+      <span class="badge status-{{ d.status }}">{{ TASK_STATUSES[d.status] }}</span>
+      <span class="small">
+        {% if d.is_mine %}你{% elif d.unassigned %}尚無外送員{% else %}其他外送員{% endif %}
+      </span>
+      <span class="small muted">
+        {{ fmt_time(d.created_at) }} 派單
+        {% if d.status == 'cancelled' %}・{{ fmt_time(d.cancelled_at) }} 放棄（{{ d.cancel_reason }}）{% endif %}
+        {% if d.status == 'delivered' %}・{{ fmt_time(d.delivered_at) }} 送達{% endif %}
+      </span>
+      {% if d.item_summary %}<span class="small item-summary">{{ d.item_summary }}</span>{% endif %}
+    </li>
+  {% endfor %}
+</ol>
+
+{% if t.driver_rating %}
+  <section class="card review-card">
+    <h3>顧客評價</h3>
+    <p><span class="stars">{{ "★" * t.driver_rating }}{{ "☆" * (5 - t.driver_rating) }}</span>
+      {{ t.driver_rating }} 分</p>
+    {% if t.driver_comment %}<p>{{ t.driver_comment }}</p>{% endif %}
+  </section>
+{% endif %}
+
+{% if t.status == 'accepted' %}
+  <details class="danger-zone" id="cancel">
+    <summary>放棄這筆任務</summary>
+    <p class="small muted">放棄後會重新派單給其他外送員，這趟的餐點會轉給新的任務；同一筆訂單的其他趟不受影響。</p>
+    <form class="form" method="post" action="{{ url_for('delivery.cancel', delivery_id=t.delivery_id) }}"
+          onsubmit="return confirm('確定要放棄這筆任務嗎？');">
+      {% include "delivery/_csrf.html" %}
+      <input type="hidden" name="next" value="{{ request.path }}">
+      <label for="reason">放棄原因</label>
+      <textarea id="reason" name="reason" rows="3" maxlength="255" required
+                placeholder="請說明為什麼要放棄這筆任務"></textarea>
+      <button class="btn btn-danger" type="submit">放棄任務</button>
+    </form>
+  </details>
+{% endif %}
+{% endblock %}

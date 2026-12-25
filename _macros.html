@@ -1,0 +1,87 @@
+{# 外送任務的操作按鈕，工作台與任務內容頁共用。
+   用法：{% import "delivery/_macros.html" as m with context %}
+         {{ m.task_actions(t, url_for('delivery.dashboard')) }}
+   next_url：操作完成後要回到哪一頁 #}
+
+{% macro task_actions(t, next_url) %}
+<div class="task-actions">
+  {% if t.status == 'accepted' %}
+    <form method="post" action="{{ url_for('delivery.pickup', delivery_id=t.delivery_id) }}">
+      {% include "delivery/_csrf.html" %}
+      <input type="hidden" name="next" value="{{ next_url }}">
+      <button class="btn" type="submit">已取餐，開始配送</button>
+    </form>
+  {% elif t.status == 'picked_up' %}
+    <form method="post" action="{{ url_for('delivery.deliver', delivery_id=t.delivery_id) }}"
+          class="deliver-form" onsubmit="return confirm('確定已經把餐點交給顧客了嗎？');">
+      {% include "delivery/_csrf.html" %}
+      <input type="hidden" name="next" value="{{ next_url }}">
+      {% if t.cash_to_collect %}
+        <label class="cash-check">
+          <input type="checkbox" name="cash_collected" value="1" required>
+          已向顧客收取現金 <strong>NT$ {{ t.cash_to_collect }}</strong>
+        </label>
+      {% endif %}
+      <button class="btn btn-ok" type="submit">已送達</button>
+    </form>
+  {% endif %}
+</div>
+{% endmacro %}
+
+
+{# 付款提示：貨到付款且還沒付款時，提醒要收多少現金。
+   拆單配送時由最後一個送達的外送員收整筆訂單的現金，其他人不用收 #}
+{% macro payment_line(t) %}
+  {% if t.cash_to_collect %}
+    <p class="cash-box">貨到付款：送達時向顧客收取<strong>整筆訂單</strong> <strong>NT$ {{ t.cash_to_collect }}</strong></p>
+  {% elif t.payment_method == 'cash_on_delivery' and t.payment_status == 'pending' %}
+    <p class="small muted">貨到付款・這筆訂單分成多趟配送，由最後送達的外送員收整筆現金；目前你這趟不用收錢</p>
+  {% else %}
+    <p class="small muted">{{ PAYMENT_METHODS[t.payment_method] }}・顧客已付款，不用收錢</p>
+  {% endif %}
+{% endmacro %}
+
+
+{# 拆單標示：一筆訂單分成多個任務時顯示 #}
+{% macro split_badge(t) %}
+  {% if t.task_count and t.task_count > 1 %}
+    <span class="badge badge-split" title="這筆訂單的品項分成 {{ t.task_count }} 趟，由不同外送員同時配送">拆單・共 {{ t.task_count }} 趟</span>
+  {% endif %}
+{% endmacro %}
+
+
+{# 姓名、交通工具、車牌：註冊與個人資料頁共用 #}
+{% macro profile_fields(form) %}
+  <label for="name">姓名</label>
+  <input id="name" name="name" value="{{ form.name }}" maxlength="50" required autocomplete="name">
+
+  <label for="transportation">交通工具</label>
+  <select id="transportation" name="transportation" required>
+    {% for value, label in TRANSPORTATION.items() %}
+      <option value="{{ value }}"{% if form.transportation == value %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+
+  <div id="car-number-field">
+    <label for="car_number">車牌號碼</label>
+    <input id="car_number" name="car_number" value="{{ form.car_number }}" maxlength="10"
+           placeholder="ABC-1234" autocapitalize="characters">
+    <div class="hint">騎機車或開車一定要填；步行、腳踏車不用</div>
+  </div>
+
+  <script>
+    // 選步行、腳踏車時把車牌欄位藏起來（後端也會再檢查一次）
+    (function () {
+      var select = document.getElementById("transportation");
+      var field = document.getElementById("car-number-field");
+      var input = document.getElementById("car_number");
+      function update() {
+        var needs = select.value === "motorcycle" || select.value === "car";
+        field.hidden = !needs;
+        input.required = needs;
+      }
+      select.addEventListener("change", update);
+      update();
+    })();
+  </script>
+{% endmacro %}
