@@ -9,7 +9,7 @@
 -- 日期用 NOW() 往前推算，不論哪天建立資料庫，「最近 30 天」等查詢都有結果
 --
 -- 資料量：會員 12、地址 15、店家 4、分類 7、店家的菜單分類 8、品項 16、優惠券 4、
---         外送員 4、訂單 8、明細 13、外送任務 7、店家評價 3、外送評價 3
+--         外送員 4、訂單 9、明細 16、外送任務 9、店家評價 3、外送評價 3
 -- =====================================================================
 
 -- Docker 自動執行初始化檔案時，用戶端預設不是 UTF-8，必須明確指定，否則中文會變亂碼
@@ -148,7 +148,8 @@ INSERT INTO driver (driver_id, name, phone, password_hash, transportation, car_n
 -- #####################################################################
 -- C：訂單（含付款）
 -- 收件人、地址、備註從會員的預設地址複製；外送費從店家複製（快照）
---   1～4 已完成（4 還沒評價）、5 配送中、6 等外送員接單、7 等付款、8 已取消
+--   1～4 已完成（4 還沒評價）、5 配送中、6 等外送員接單、7 等付款、8 已取消、
+--   9 研究室團購：店家拆成 2 個外送任務，由不同外送員同時配送
 -- #####################################################################
 
 SET @o1 = NOW() - INTERVAL 10 DAY;
@@ -159,6 +160,7 @@ SET @o5 = NOW() - INTERVAL 30 MINUTE;
 SET @o6 = NOW() - INTERVAL 10 MINUTE;
 SET @o7 = NOW() - INTERVAL 5 MINUTE;
 SET @o8 = NOW() - INTERVAL 2 DAY;
+SET @o9 = NOW() - INTERVAL 20 MINUTE;
 
 INSERT INTO orders
   (order_id, member_id, store_id, coupon_id, status,
@@ -196,12 +198,15 @@ FROM (
                    'line_pay',         'pending',   NULL,       NULL
   UNION ALL SELECT 8, 11, 1, NULL, 'cancelled', @o8, @o8 + INTERVAL 3 MINUTE, NULL,
                    'credit_card',      'cancelled', NULL,       @o8 + INTERVAL 3 MINUTE
+  UNION ALL SELECT 9,  4, 1, NULL, 'confirmed', @o9, NULL, NULL,
+                   'credit_card',      'success',   'CC-00003', @o9 + INTERVAL 1 MINUTE
 ) p
 JOIN member_address a ON a.member_id = p.member_id AND a.is_default = TRUE
 JOIN store s          ON s.store_id  = p.store_id
 ORDER BY p.order_id;
 
 -- 明細：品名、單價從品項複製（快照）
+-- delivery_id 先留空，D 區建好外送任務後再填（order_detail 參照 delivery）
 INSERT INTO order_detail
   (order_id, line_no, item_id, item_name_snapshot, unit_price, quantity, note, prepared_quantity)
 SELECT d.order_id, d.line_no, i.item_id, i.name, i.price, d.quantity, d.note, d.prepared
@@ -219,6 +224,9 @@ FROM (
   UNION ALL SELECT 7, 1,  6, 1, NULL,       0
   UNION ALL SELECT 8, 1,  3, 1, NULL,       0
   UNION ALL SELECT 8, 2,  4, 1, NULL,       0
+  UNION ALL SELECT 9, 1,  1, 2, NULL,       2
+  UNION ALL SELECT 9, 2,  2, 1, '飯少',     1
+  UNION ALL SELECT 9, 3,  4, 3, NULL,       3
 ) d
 JOIN menu_item i ON i.item_id = d.item_id
 ORDER BY d.order_id, d.line_no;
@@ -233,8 +241,10 @@ SET o.discount_amount = LEAST(c.discount_amount, d.subtotal);
 
 -- #####################################################################
 -- D：外送任務
--- 訂單 3 示範「重新派單」：第一位外送員取消後，改派另一位送達
+-- 訂單 3 示範「重新派單」：第一位外送員取消後，改派另一位送達（品項轉到新任務）
 -- 訂單 7 還沒付款、訂單 8 已取消，所以沒有外送任務
+-- 訂單 9 示範「拆單同時配送」：任務 8（雞腿便當、味噌湯）由李小華配送中，
+--   任務 9（排骨便當）等其他外送員接單；兩個都送達後訂單才完成
 -- #####################################################################
 
 INSERT INTO delivery
@@ -247,7 +257,24 @@ VALUES
   (4, 3, 1,    'delivered', @o3 + INTERVAL 7 MINUTE, @o3 + INTERVAL 8 MINUTE, @o3 + INTERVAL 15 MINUTE, @o3 + INTERVAL 30 MINUTE, NULL, NULL),
   (5, 4, 2,    'delivered', @o4 + INTERVAL 1 MINUTE, @o4 + INTERVAL 8 MINUTE, @o4 + INTERVAL 25 MINUTE, @o4 + INTERVAL 50 MINUTE, NULL, NULL),
   (6, 5, 1,    'picked_up', @o5 + INTERVAL 1 MINUTE, @o5 + INTERVAL 3 MINUTE, @o5 + INTERVAL 18 MINUTE, NULL,                     NULL, NULL),
-  (7, 6, NULL, 'pending',   @o6 + INTERVAL 1 MINUTE, NULL,                    NULL,                     NULL,                     NULL, NULL);
+  (7, 6, NULL, 'pending',   @o6 + INTERVAL 1 MINUTE, NULL,                    NULL,                     NULL,                     NULL, NULL),
+  (8, 9, 2,    'picked_up', @o9 + INTERVAL 4 MINUTE, @o9 + INTERVAL 5 MINUTE, @o9 + INTERVAL 15 MINUTE, NULL,                     NULL, NULL),
+  (9, 9, NULL, 'pending',   @o9 + INTERVAL 6 MINUTE, NULL,                    NULL,                     NULL,                     NULL, NULL);
+
+-- 每一行明細由哪個外送任務配送（已取消的任務 3 沒有明細，它的品項已轉到任務 4）
+UPDATE order_detail d
+JOIN (
+            SELECT 1 AS order_id, NULL AS line_no, 1 AS delivery_id
+  UNION ALL SELECT 2, NULL, 2
+  UNION ALL SELECT 3, NULL, 4
+  UNION ALL SELECT 4, NULL, 5
+  UNION ALL SELECT 5, NULL, 6
+  UNION ALL SELECT 6, NULL, 7
+  UNION ALL SELECT 9, 1,    8
+  UNION ALL SELECT 9, 3,    8
+  UNION ALL SELECT 9, 2,    9
+) m ON m.order_id = d.order_id AND (m.line_no IS NULL OR m.line_no = d.line_no)
+SET d.delivery_id = m.delivery_id;
 
 
 -- #####################################################################

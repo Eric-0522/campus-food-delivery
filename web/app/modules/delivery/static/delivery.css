@@ -116,3 +116,6 @@
                     background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
 .dispatch-list li.is-this { border-color: var(--primary); }
 .danger-zone textarea { resize: vertical; }
+
+/* 拆單配送：一筆訂單分成多個任務時的標示 */
+.badge-split { background: #eef4ff; color: #2456b3; border: 1px solid #c9dafb; }

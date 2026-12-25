@@ -36,6 +36,7 @@
             <td>
               {{ r.store_name }}
               <div class="small muted">→ {{ r.delivery_address }}</div>
+              {% if r.item_summary %}<div class="small item-summary">{{ r.item_summary }}</div>{% endif %}
             </td>
             <td>
               <span class="badge status-{{ r.status }}">{{ TASK_STATUSES[r.status] }}</span>

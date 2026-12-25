@@ -14,11 +14,15 @@
 <div class="page-head">
   <h1>任務 #{{ t.delivery_id }}</h1>
   <span class="badge status-{{ t.status }}">{{ TASK_STATUSES[t.status] }}</span>
+  {{ m.split_badge(t) }}
 </div>
 <p class="muted small">訂單 #{{ t.order_id }}・下單時間 {{ fmt_time(t.ordered_at) }}</p>
 
 {% if t.status == 'cancelled' %}
   <p class="hint-box">你在 {{ fmt_time(t.cancelled_at) }} 放棄了這筆任務。原因：{{ t.cancel_reason }}</p>
+{% elif t.task_count and t.task_count > 1 %}
+  <p class="hint-box">這筆訂單的品項分成 {{ t.task_count }} 趟，由不同外送員同時配送。你只負責下面「這趟要送的餐點」，
+    全部送達後訂單才會完成。</p>
 {% endif %}
 
 {% if is_active %}
@@ -51,7 +55,10 @@
   </section>
 </div>
 
-<h2>餐點</h2>
+<h2>這趟要送的餐點</h2>
+{% if not lines %}
+  <p class="card empty">{% if t.status == 'cancelled' %}放棄後，這趟的餐點已轉給重新派單的任務{% else %}這筆任務沒有餐點，請聯絡店家{% endif %}</p>
+{% else %}
 <div class="table-wrap">
   <table class="table">
     <thead>
@@ -75,10 +82,11 @@
     </tbody>
   </table>
 </div>
+{% endif %}
 
 <div class="detail-grid">
   <section class="card">
-    <h3>金額</h3>
+    <h3>整筆訂單金額</h3>
     <ul class="stat-list">
       <li><span>餐點小計</span><strong>NT$ {{ t.item_subtotal }}</strong></li>
       {% if t.discount_amount %}<li><span>優惠折抵</span><strong>− NT$ {{ t.discount_amount }}</strong></li>{% endif %}
@@ -103,11 +111,11 @@
   </section>
 </div>
 
-<h2>這筆訂單的派單紀錄</h2>
+<h2>這筆訂單的外送任務</h2>
 <ol class="dispatch-list">
   {% for d in dispatches %}
     <li class="{% if d.delivery_id == t.delivery_id %}is-this{% endif %}">
-      <strong>第 {{ loop.index }} 次派單</strong>
+      <strong>任務 #{{ d.delivery_id }}</strong>
       <span class="badge status-{{ d.status }}">{{ TASK_STATUSES[d.status] }}</span>
       <span class="small">
         {% if d.is_mine %}你{% elif d.unassigned %}尚無外送員{% else %}其他外送員{% endif %}
@@ -117,6 +125,7 @@
         {% if d.status == 'cancelled' %}・{{ fmt_time(d.cancelled_at) }} 放棄（{{ d.cancel_reason }}）{% endif %}
         {% if d.status == 'delivered' %}・{{ fmt_time(d.delivered_at) }} 送達{% endif %}
       </span>
+      {% if d.item_summary %}<span class="small item-summary">{{ d.item_summary }}</span>{% endif %}
     </li>
   {% endfor %}
 </ol>
@@ -133,7 +142,7 @@
 {% if t.status == 'accepted' %}
   <details class="danger-zone" id="cancel">
     <summary>放棄這筆任務</summary>
-    <p class="small muted">放棄後會重新派單給其他外送員。</p>
+    <p class="small muted">放棄後會重新派單給其他外送員，這趟的餐點會轉給新的任務；同一筆訂單的其他趟不受影響。</p>
     <form class="form" method="post" action="{{ url_for('delivery.cancel', delivery_id=t.delivery_id) }}"
           onsubmit="return confirm('確定要放棄這筆任務嗎？');">
       {% include "delivery/_csrf.html" %}

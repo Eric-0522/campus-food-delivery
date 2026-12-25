@@ -38,6 +38,7 @@ DROP TRIGGER   IF EXISTS trg_orders_before_insert;
 DROP TRIGGER   IF EXISTS trg_orders_before_update;
 DROP TRIGGER   IF EXISTS trg_detail_before_insert;
 DROP TRIGGER   IF EXISTS trg_detail_before_update;
+DROP TRIGGER   IF EXISTS trg_detail_assigned_no_delete;
 DROP TRIGGER   IF EXISTS trg_review_before_insert;
 DROP TRIGGER   IF EXISTS trg_delivery_review_before_insert;
 DROP PROCEDURE IF EXISTS sp_set_default_address;
@@ -230,6 +231,16 @@ BEGIN
   END IF;
 END$$
 
+-- C：已分配給外送任務的明細不能刪除（拆單派送）
+CREATE TRIGGER trg_detail_assigned_no_delete
+BEFORE DELETE ON order_detail
+FOR EACH ROW
+BEGIN
+  IF OLD.delivery_id IS NOT NULL THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '已分配的明細不可刪除';
+  END IF;
+END$$
+
 -- E：只有已完成的訂單可以評價店家
 CREATE TRIGGER trg_review_before_insert
 BEFORE INSERT ON review
@@ -326,6 +337,7 @@ END$$
 
 -- D：外送員接單
 -- 規則：外送員必須上線；進行中（accepted、picked_up）的任務少於 2 筆；
+--       任務至少要有一個品項（店家拆單時分配的 order_detail）；
 --       任務必須仍是 pending 且沒有外送員（避免兩人同時搶同一單）
 -- 用法：CALL sp_accept_delivery(外送員編號, 外送任務編號);
 CREATE PROCEDURE sp_accept_delivery(
@@ -359,6 +371,12 @@ BEGIN
 
     IF v_active_count >= 2 THEN
       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '同時最多只能承接 2 筆進行中的任務';
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM delivery x
+                   JOIN order_detail d ON d.order_id = x.order_id AND d.delivery_id = x.delivery_id
+                   WHERE x.delivery_id = p_delivery_id) THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '這筆任務沒有要配送的品項';
     END IF;
 
     UPDATE delivery
