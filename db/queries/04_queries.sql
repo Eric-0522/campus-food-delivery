@@ -23,12 +23,15 @@ WHERE store_id = 3
 ORDER BY category_sort, item_sort;
 
 -- Q3. 會員的訂單紀錄頁【A + B + C + D + E】以會員 1 為例
---     一筆訂單可能有多個外送任務（重新派單），只取最新的那一個
+--     一筆訂單可以拆成多個外送任務同時配送，所以統計全部任務（不含已取消）
 SELECT o.order_id, o.created_at, s.name AS store_name,
        v.total_amount, o.status AS order_status, o.payment_status,
-       (SELECT dl.status FROM delivery dl
-         WHERE dl.order_id = o.order_id
-         ORDER BY dl.delivery_id DESC LIMIT 1) AS delivery_status,
+       (SELECT COUNT(*) FROM delivery dl
+         WHERE dl.order_id = o.order_id AND dl.status <> 'cancelled')   AS task_count,
+       (SELECT COUNT(*) FROM delivery dl
+         WHERE dl.order_id = o.order_id AND dl.status = 'delivered')    AS delivered_task_count,
+       (SELECT COUNT(*) FROM order_detail d
+         WHERE d.order_id = o.order_id AND d.delivery_id IS NULL)       AS unassigned_lines,
        (r.review_id IS NOT NULL) AS has_store_review
 FROM orders o
 JOIN v_order_summary v ON v.order_id = o.order_id
@@ -38,12 +41,25 @@ WHERE o.member_id = 1
 ORDER BY o.created_at DESC;
 
 -- Q4. 外送員的待接單列表【B + C + D】
---     取餐地點來自店家，送達地點來自訂單快照；貨到付款要顯示應收現金
+--     取餐地點來自店家，送達地點來自訂單快照；只列出這個任務要送的品項
+--     貨到付款由「最後一個送達的任務」收整筆訂單的現金：
+--     沒有尚未分配的品項、也沒有其他進行中的任務時，這個任務才要收現金
 SELECT dl.delivery_id, o.order_id,
        s.name AS store_name,
        CONCAT_WS(' ', s.city, s.district, s.street_address) AS pickup_address,
        o.delivery_address, o.delivery_note,
+       (SELECT GROUP_CONCAT(CONCAT(d.item_name_snapshot, ' ×', d.quantity)
+                            ORDER BY d.line_no SEPARATOR '、')
+          FROM order_detail d
+         WHERE d.order_id = dl.order_id AND d.delivery_id = dl.delivery_id) AS items,
+       (SELECT COUNT(*) FROM delivery x
+         WHERE x.order_id = o.order_id AND x.status <> 'cancelled')  AS task_count,
        CASE WHEN o.payment_method = 'cash_on_delivery' AND o.payment_status = 'pending'
+             AND NOT EXISTS (SELECT 1 FROM order_detail u
+                             WHERE u.order_id = o.order_id AND u.delivery_id IS NULL)
+             AND NOT EXISTS (SELECT 1 FROM delivery x
+                             WHERE x.order_id = o.order_id AND x.delivery_id <> dl.delivery_id
+                               AND x.status IN ('pending', 'accepted', 'picked_up'))
             THEN v.total_amount ELSE 0 END AS cash_to_collect,
        TIMESTAMPDIFF(MINUTE, dl.created_at, NOW()) AS waiting_minutes
 FROM delivery dl
@@ -145,10 +161,28 @@ HAVING completed_orders > 0
 ORDER BY total_spent DESC
 LIMIT 10;
 
--- Q12. 資料一致性檢查【C + D】已完成的訂單一定要有「已送達」的外送任務
---      正常情況下沒有任何結果；有結果代表資料出錯
+-- Q12. 資料一致性檢查【C + D】已完成的訂單：每一行明細都要分配給「已送達」的任務，
+--      而且沒有還在進行中的任務。正常情況下沒有任何結果；有結果代表資料出錯
 SELECT o.order_id, o.status
 FROM orders o
 WHERE o.status = 'completed'
-  AND NOT EXISTS (SELECT 1 FROM delivery dl
-                  WHERE dl.order_id = o.order_id AND dl.status = 'delivered');
+  AND (EXISTS (SELECT 1 FROM order_detail d
+               LEFT JOIN delivery dl ON dl.delivery_id = d.delivery_id
+               WHERE d.order_id = o.order_id
+                 AND (dl.delivery_id IS NULL OR dl.status <> 'delivered'))
+    OR EXISTS (SELECT 1 FROM delivery dl
+               WHERE dl.order_id = o.order_id
+                 AND dl.status IN ('pending', 'accepted', 'picked_up')));
+
+-- Q13. 拆單配送明細【C + D】每筆訂單由哪幾位外送員送了哪些品項，以訂單 9 為例
+--      已取消的任務沒有品項（品項已轉到重新派單的任務），所以不會出現
+SELECT d.order_id, dl.delivery_id, dl.status AS delivery_status,
+       COALESCE(dr.name, '（等待接單）') AS driver_name,
+       GROUP_CONCAT(CONCAT(d.item_name_snapshot, ' ×', d.quantity)
+                    ORDER BY d.line_no SEPARATOR '、') AS items
+FROM order_detail d
+JOIN delivery dl    ON dl.order_id = d.order_id AND dl.delivery_id = d.delivery_id
+LEFT JOIN driver dr ON dr.driver_id   = dl.driver_id
+WHERE d.order_id = 9
+GROUP BY d.order_id, dl.delivery_id, dl.status, dr.name
+ORDER BY dl.delivery_id;

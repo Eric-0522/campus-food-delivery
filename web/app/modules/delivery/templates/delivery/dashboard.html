@@ -48,6 +48,7 @@
           <a class="task-title" href="{{ url_for('delivery.task', delivery_id=t.delivery_id) }}">
             任務 #{{ t.delivery_id }}・訂單 #{{ t.order_id }}
           </a>
+          {{ m.split_badge(t) }}
           <span class="muted small">接單 {{ fmt_time(t.accepted_at) }}</span>
         </div>
 
@@ -71,7 +72,7 @@
           </li>
         </ol>
 
-        <p class="small item-summary">{{ t.item_summary }}</p>
+        <p class="small item-summary">這趟要送：{{ t.item_summary or '—' }}</p>
         {{ m.payment_line(t) }}
 
         <div class="actions">
@@ -102,14 +103,18 @@
       <article class="card pending-card">
         <div class="task-head">
           <strong>{{ p.store_name }}</strong>
+          {{ m.split_badge(p) }}
           <span class="muted small">等了 {{ p.waiting_minutes }} 分鐘</span>
         </div>
         <p class="small"><span class="route-label">取餐</span>{{ p.pickup_address }}</p>
         <p class="small"><span class="route-label">送達</span>{{ p.delivery_address }}</p>
+        <p class="small item-summary">{{ p.item_summary or '—' }}</p>
         <p class="small">
-          {{ p.item_count }} 份餐點・
+          {{ p.item_count or 0 }} 份餐點・
           {% if p.cash_to_collect %}
             <span class="cash-text">貨到付款，收現 NT$ {{ p.cash_to_collect }}</span>
+          {% elif p.payment_method == 'cash_on_delivery' and p.payment_status == 'pending' %}
+            <span class="muted">貨到付款，由最後送達的外送員收現</span>
           {% else %}
             <span class="muted">已線上付款</span>
           {% endif %}

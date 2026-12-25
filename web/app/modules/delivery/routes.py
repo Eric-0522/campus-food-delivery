@@ -10,8 +10,8 @@
   /delivery/tasks/<id>                     任務內容（只限自己接過的任務）
   /delivery/tasks/<id>/accept         POST 接單（呼叫 sp_accept_delivery）
   /delivery/tasks/<id>/pickup         POST 取餐：已接單 → 配送中
-  /delivery/tasks/<id>/deliver        POST 送達：配送中 → 已送達，訂單改成已完成；貨到付款同時記錄收款
-  /delivery/tasks/<id>/cancel         POST 放棄任務：還沒取餐才能放棄，系統自動重新派單；
+  /delivery/tasks/<id>/deliver        POST 送達：配送中 → 已送達；整筆訂單的任務都送達時，訂單改成已完成
+  /delivery/tasks/<id>/cancel         POST 放棄任務：還沒取餐才能放棄，系統自動重新派單並把品項轉過去；
                                            放棄過的訂單，自己不能再接
   /delivery/history                        外送紀錄與績效
   /delivery/profile                        修改個人資料（姓名、交通工具、車牌）
@@ -24,10 +24,16 @@
   pending 待接單 → accepted 已接單 → picked_up 配送中 → delivered 已送達
                      ↘ cancelled 已取消（外送員放棄；同一筆訂單會另外建立一筆新的 pending 任務）
 
+拆單配送：店家把一筆訂單的品項分給多個外送任務（order_detail.delivery_id），
+由不同外送員同時配送。每位外送員只看得到、只負責自己任務的品項。
+  - 送達：整筆訂單的每一行明細都分配給任務、而且所有未取消的任務都已送達，訂單才改成 completed。
+  - 貨到付款：由「最後一個送達的任務」收整筆訂單的現金，其他任務送達時不用收錢。
+  - 放棄：舊任務改成 cancelled 留作紀錄，建立新的 pending 任務，並把舊任務的品項全部轉過去。
+
 與其他模組的分工（詳見 modules/order/INTEGRATION.md）：
-  - 第一筆外送任務由訂單模組（C）在「全部出餐、付款條件成立」時建立，這裡不建立。
+  - 外送任務由店家（B）拆單派送時建立（呼叫訂單模組 C 的 assign_delivery_lines），這裡只建立「重新派單」的任務。
+  - 判斷整筆訂單是否全部送達，使用訂單模組的 all_lines_delivered。
   - 取餐、送達、放棄都依 orders → order_detail → delivery 的順序上鎖，與訂單模組相同，避免死結。
-  - 送達時在同一個交易裡把訂單改成 completed；貨到付款的訂單同時把付款改成 success。
 """
 import re
 import secrets
@@ -38,6 +44,7 @@ from urllib.parse import quote_plus
 from flask import abort, flash, g, redirect, render_template, request, session, url_for
 
 from app import auth, db
+from app.modules.order import services as order_svc
 
 from . import bp
 
@@ -57,6 +64,34 @@ TASK_STATUSES = {"pending": "待接單", "accepted": "已接單・待取餐", "p
 PAYMENT_METHODS = {"cash_on_delivery": "貨到付款", "credit_card": "信用卡",
                    "line_pay": "LINE Pay", "mobile_payment": "行動支付"}
 AUTO_REFRESH_SECONDS = 20   # 工作台自動更新的間隔（秒）
+
+
+# 這個任務送達時要收的現金（SQL 片段，需要 dl、o、v 三個別名）：
+# 貨到付款而且還沒付款時，只有「最後一個要送達的任務」收整筆訂單的金額——
+# 沒有還沒分配的品項，也沒有其他進行中的任務。其他任務送達時不用收錢。
+CASH_TO_COLLECT_SQL = """
+    CASE WHEN o.payment_method = 'cash_on_delivery' AND o.payment_status = 'pending'
+          AND NOT EXISTS (SELECT 1 FROM order_detail u
+                          WHERE u.order_id = o.order_id AND u.delivery_id IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM delivery x
+                          WHERE x.order_id = o.order_id AND x.delivery_id <> dl.delivery_id
+                            AND x.status IN ('pending', 'accepted', 'picked_up'))
+         THEN v.total_amount ELSE 0 END
+"""
+
+# 這筆訂單目前有幾個未取消的任務（大於 1 代表拆單配送）
+TASK_COUNT_SQL = """
+    (SELECT COUNT(*) FROM delivery y
+      WHERE y.order_id = o.order_id AND y.status <> 'cancelled')
+"""
+
+# 這個任務要送的品項（只算分配給這個任務的明細）
+# 同時比對 order_id，才用得到複合外鍵 (order_id, delivery_id) 的索引
+ITEM_SUMMARY_SQL = """
+    (SELECT GROUP_CONCAT(CONCAT(d.item_name_snapshot, ' ×', d.quantity)
+                         ORDER BY d.line_no SEPARATOR '、')
+       FROM order_detail d WHERE d.order_id = dl.order_id AND d.delivery_id = dl.delivery_id)
+"""
 
 
 class TaskError(Exception):
@@ -299,33 +334,32 @@ def dashboard():
                CONCAT_WS(' ', s.city, s.district, s.street_address) AS pickup_address,
                o.recipient_name, o.recipient_phone, o.delivery_address, o.delivery_note,
                o.payment_method, o.payment_status, v.total_amount,
-               CASE WHEN o.payment_method = 'cash_on_delivery' AND o.payment_status = 'pending'
-                    THEN v.total_amount ELSE 0 END AS cash_to_collect,
-               (SELECT GROUP_CONCAT(CONCAT(d.item_name_snapshot, ' ×', d.quantity)
-                                    ORDER BY d.line_no SEPARATOR '、')
-                  FROM order_detail d WHERE d.order_id = o.order_id) AS item_summary
+               {cash} AS cash_to_collect, {count} AS task_count, {items} AS item_summary
         FROM delivery dl
         JOIN orders o          ON o.order_id = dl.order_id
         JOIN store s           ON s.store_id = o.store_id
         JOIN v_order_summary v ON v.order_id = o.order_id
         WHERE dl.driver_id = %s AND dl.status IN ('accepted', 'picked_up')
         ORDER BY dl.accepted_at, dl.delivery_id
-        """,
+        """.format(cash=CASH_TO_COLLECT_SQL, count=TASK_COUNT_SQL, items=ITEM_SUMMARY_SQL),
         (driver_id,),
     )
 
     # 待接單列表（改寫自 db/queries/04_queries.sql 的 Q4）：
-    # 還沒接單前只顯示取餐與送達地點，不顯示收件人姓名、電話
+    # 還沒接單前只顯示取餐與送達地點，不顯示收件人姓名、電話；
+    # 品項與份數只算這個任務的（拆單時每個任務只送一部分）
     pending = db.query(
         """
         SELECT dl.delivery_id, o.order_id,
                s.name AS store_name,
                CONCAT_WS(' ', s.city, s.district, s.street_address) AS pickup_address,
                o.delivery_address,
-               (SELECT SUM(d.quantity) FROM order_detail d WHERE d.order_id = o.order_id)
+               (SELECT SUM(d.quantity) FROM order_detail d
+                 WHERE d.order_id = dl.order_id AND d.delivery_id = dl.delivery_id)
                  AS item_count,
-               CASE WHEN o.payment_method = 'cash_on_delivery' AND o.payment_status = 'pending'
-                    THEN v.total_amount ELSE 0 END AS cash_to_collect,
+               {items} AS item_summary, {count} AS task_count,
+               o.payment_method, o.payment_status,
+               {cash} AS cash_to_collect,
                TIMESTAMPDIFF(MINUTE, dl.created_at, NOW()) AS waiting_minutes,
                EXISTS(SELECT 1 FROM delivery x
                       WHERE x.order_id = o.order_id AND x.driver_id = %s
@@ -337,7 +371,7 @@ def dashboard():
         WHERE dl.status = 'pending' AND dl.driver_id IS NULL AND o.status = 'confirmed'
         ORDER BY dl.created_at, dl.delivery_id
         LIMIT 50
-        """,
+        """.format(cash=CASH_TO_COLLECT_SQL, count=TASK_COUNT_SQL, items=ITEM_SUMMARY_SQL),
         (driver_id,),
     )
 
@@ -402,8 +436,7 @@ def task(delivery_id):
                o.recipient_name, o.recipient_phone, o.delivery_address, o.delivery_note,
                o.payment_method, o.payment_status,
                v.item_subtotal, v.discount_amount, v.delivery_fee, v.total_amount,
-               CASE WHEN o.payment_method = 'cash_on_delivery' AND o.payment_status = 'pending'
-                    THEN v.total_amount ELSE 0 END AS cash_to_collect,
+               {cash} AS cash_to_collect, {count} AS task_count,
                s.name AS store_name, s.phone AS store_phone,
                CONCAT_WS(' ', s.city, s.district, s.street_address) AS pickup_address,
                dvr.driver_rating, dvr.driver_comment
@@ -413,29 +446,31 @@ def task(delivery_id):
         JOIN v_order_summary v ON v.order_id = o.order_id
         LEFT JOIN delivery_review dvr ON dvr.delivery_id = dl.delivery_id
         WHERE dl.delivery_id = %s AND dl.driver_id = %s
-        """,
+        """.format(cash=CASH_TO_COLLECT_SQL, count=TASK_COUNT_SQL),
         (delivery_id, _driver_id()),
     )
     if t is None:
         abort(404)   # 不存在、還沒被接、或是別人的任務
 
+    # 只列出分配給這個任務的品項；放棄的任務品項已轉到新任務，所以會是空的
     lines = db.query(
         """
         SELECT line_no, item_name_snapshot, quantity, prepared_quantity, note
-        FROM order_detail WHERE order_id = %s ORDER BY line_no
+        FROM order_detail WHERE order_id = %s AND delivery_id = %s ORDER BY line_no
         """,
-        (t["order_id"],),
+        (t["order_id"], delivery_id),
     )
 
-    # 這筆訂單的所有外送任務（1 筆訂單可以有多個任務：有人放棄就重新派單）
+    # 這筆訂單的所有外送任務（拆單同時配送、有人放棄時重新派單）
     # 其他外送員的姓名不顯示，只標示是不是自己
     dispatches = db.query(
         """
-        SELECT delivery_id, status, created_at, cancelled_at, cancel_reason, delivered_at,
-               (driver_id = %s) AS is_mine, (driver_id IS NULL) AS unassigned
-        FROM delivery WHERE order_id = %s
-        ORDER BY delivery_id
-        """,
+        SELECT dl.delivery_id, dl.status, dl.created_at, dl.cancelled_at, dl.cancel_reason,
+               dl.delivered_at, (dl.driver_id = %s) AS is_mine, (dl.driver_id IS NULL) AS unassigned,
+               {items} AS item_summary
+        FROM delivery dl WHERE dl.order_id = %s
+        ORDER BY dl.delivery_id
+        """.format(items=ITEM_SUMMARY_SQL),
         (_driver_id(), t["order_id"]),
     )
     return render_template("delivery/task.html", t=t, lines=lines, dispatches=dispatches)
@@ -446,9 +481,11 @@ def task(delivery_id):
 # ---------------------------------------------------------------------
 
 def _lock_own_task(cur, delivery_id):
-    """鎖定自己的任務與它的訂單，回傳 (任務, 訂單, 明細)。
+    """鎖定自己的任務與整筆訂單，回傳 (任務, 訂單, 整筆訂單的明細, 整筆訂單的任務)。
 
-    上鎖順序 orders → order_detail → delivery 與訂單模組相同；
+    上鎖順序 orders → order_detail → delivery 與訂單模組相同（使用訂單模組的函式）；
+    整筆訂單都鎖住，兩位外送員同時送達同一筆訂單的不同任務時，會一個一個處理，
+    才能正確判斷「誰是最後一個送達的」。
     鎖到之後再檢查一次任務是不是自己的，避免在上鎖前被別人改掉。
     """
     cur.execute("SELECT order_id FROM delivery WHERE delivery_id = %s AND driver_id = %s",
@@ -457,17 +494,19 @@ def _lock_own_task(cur, delivery_id):
     if row is None:
         raise TaskError("找不到這筆任務，或這不是你的任務")
 
-    cur.execute("SELECT * FROM orders WHERE order_id = %s FOR UPDATE", (row["order_id"],))
-    order = cur.fetchone()
-    cur.execute("SELECT * FROM order_detail WHERE order_id = %s ORDER BY line_no FOR UPDATE",
-                (row["order_id"],))
-    lines = cur.fetchall()
-    cur.execute("SELECT * FROM delivery WHERE delivery_id = %s FOR UPDATE", (delivery_id,))
-    task_row = cur.fetchone()
+    order = order_svc.lock_order(cur, row["order_id"])
+    lines = order_svc.locked_lines(cur, row["order_id"])
+    tasks = order_svc.locked_deliveries(cur, row["order_id"])
+    task_row = next((t for t in tasks if t["delivery_id"] == delivery_id), None)
 
-    if task_row["driver_id"] != _driver_id():
+    if task_row is None or task_row["driver_id"] != _driver_id():
         raise TaskError("找不到這筆任務，或這不是你的任務")
-    return task_row, order, lines
+    return task_row, order, lines, tasks
+
+
+def _my_lines(lines, delivery_id):
+    """整筆訂單的明細中，分配給這個任務的那幾行。"""
+    return [line for line in lines if line["delivery_id"] == delivery_id]
 
 
 def _payment_ready(order):
@@ -517,12 +556,16 @@ def accept(delivery_id):
 def pickup(delivery_id):
     try:
         with db.transaction() as cur:
-            task_row, order, lines = _lock_own_task(cur, delivery_id)
+            task_row, order, lines, _ = _lock_own_task(cur, delivery_id)
             if task_row["status"] != "accepted":
                 raise TaskError("這筆任務目前不是「待取餐」狀態")
             if order["status"] != "confirmed" or not _payment_ready(order):
                 raise TaskError("這筆訂單目前無法配送，請聯絡店家確認")
-            if not lines or any(l["prepared_quantity"] < l["quantity"] for l in lines):
+            # 只檢查這個任務要送的品項；同一筆訂單的其他品項由其他任務負責
+            mine = _my_lines(lines, delivery_id)
+            if not mine:
+                raise TaskError("這筆任務沒有要配送的品項，請聯絡店家確認")
+            if any(l["prepared_quantity"] < l["quantity"] for l in mine):
                 raise TaskError("店家還沒全部出餐，請稍候再取餐")
             cur.execute(
                 "UPDATE delivery SET status = 'picked_up', picked_up_at = NOW() "
@@ -544,24 +587,34 @@ def deliver(delivery_id):
     cash_collected = request.form.get("cash_collected") == "1"
     try:
         with db.transaction() as cur:
-            task_row, order, _ = _lock_own_task(cur, delivery_id)
+            task_row, order, lines, tasks = _lock_own_task(cur, delivery_id)
             if task_row["status"] != "picked_up":
                 raise TaskError("要先按「已取餐」，才能標記送達")
             if order["status"] != "confirmed":
                 raise TaskError("這筆訂單已取消或已完成，無法標記送達")
+            if not _my_lines(lines, delivery_id):
+                raise TaskError("這筆任務沒有要配送的品項，請聯絡店家確認")
 
-            collect_cash = (order["payment_method"] == "cash_on_delivery"
-                            and order["payment_status"] == "pending")
-            if collect_cash and not cash_collected:
-                raise TaskError("貨到付款的訂單，請先勾選「已向顧客收取現金」")
-            if not collect_cash and order["payment_status"] != "success":
+            # 這次送達後，整筆訂單是不是就全部送達了（自己是最後一個）
+            is_last = order_svc.all_lines_delivered(
+                order["order_id"], lines, tasks, delivering_id=delivery_id)
+
+            cod_pending = (order["payment_method"] == "cash_on_delivery"
+                           and order["payment_status"] == "pending")
+            if not cod_pending and order["payment_status"] != "success":
                 raise TaskError("這筆訂單還沒付款，無法完成")
+            # 貨到付款由最後一個送達的任務收整筆訂單的現金
+            collect_cash = cod_pending and is_last
+            if collect_cash and not cash_collected:
+                raise TaskError("你是這筆訂單最後送達的外送員，請向顧客收取整筆訂單的現金，"
+                                "並勾選「已向顧客收取現金」")
 
             cur.execute(
                 "UPDATE delivery SET status = 'delivered', delivered_at = NOW() "
                 "WHERE delivery_id = %s",
                 (delivery_id,),
             )
+            # 整筆訂單都送達了才把訂單改成完成。
             # 已完成的訂單一定要已付款（chk_orders_completed_paid），
             # 貨到付款就在同一個 UPDATE 裡一起把付款改成成功
             if collect_cash:
@@ -574,7 +627,7 @@ def deliver(delivery_id):
                     """,
                     (order["order_id"],),
                 )
-            else:
+            elif is_last:
                 cur.execute(
                     "UPDATE orders SET status = 'completed', completed_at = NOW() "
                     "WHERE order_id = %s",
@@ -587,7 +640,10 @@ def deliver(delivery_id):
         flash(db.error_message(exc), "danger")
         return _back_to("delivery.dashboard")
 
-    flash("已送達，辛苦了！訂單已完成", "success")
+    if is_last:
+        flash("已送達，辛苦了！整筆訂單都已送達，訂單已完成", "success")
+    else:
+        flash("已送達，辛苦了！這筆訂單還有其他外送員的品項在配送，全部送達後訂單才會完成", "success")
     return redirect(url_for("delivery.dashboard"))
 
 
@@ -597,6 +653,8 @@ def cancel(delivery_id):
     """放棄任務：只有還沒取餐（accepted）的任務可以放棄。
 
     放棄後同一筆訂單會建立一筆新的 pending 任務，讓其他外送員接單（重新派單），
+    並把舊任務的品項全部轉到新任務；舊任務留作紀錄，不再有品項。
+    拆單時只影響這一個任務，同一筆訂單的其他任務不變。
     做法與假資料的訂單 3 相同。已經取餐的任務餐點在外送員手上，必須完成配送。
     """
     reason = re.sub(r"\s+", " ", request.form.get("reason", "")).strip()
@@ -609,7 +667,7 @@ def cancel(delivery_id):
 
     try:
         with db.transaction() as cur:
-            task_row, order, _ = _lock_own_task(cur, delivery_id)
+            task_row, order, lines, _ = _lock_own_task(cur, delivery_id)
             if task_row["status"] != "accepted":
                 raise TaskError("只有還沒取餐的任務可以放棄；已取餐的任務請完成配送")
             cur.execute(
@@ -620,13 +678,22 @@ def cancel(delivery_id):
                 """,
                 (reason, delivery_id),
             )
-            redispatched = order["status"] == "confirmed"
+            mine = _my_lines(lines, delivery_id)
+            redispatched = order["status"] == "confirmed" and bool(mine)
             if redispatched:
                 cur.execute(
                     "INSERT INTO delivery (order_id, driver_id, status) "
                     "VALUES (%s, NULL, 'pending')",
                     (order["order_id"],),
                 )
+                new_id = cur.lastrowid
+                cur.execute(
+                    "UPDATE order_detail SET delivery_id = %s "
+                    "WHERE order_id = %s AND delivery_id = %s",
+                    (new_id, order["order_id"], delivery_id),
+                )
+                if cur.rowcount != len(mine):
+                    raise TaskError("重新派單失敗，請重新整理後再試一次")
     except TaskError as exc:
         flash(str(exc), "danger")
         return _back_to("delivery.task", delivery_id=delivery_id)
@@ -675,6 +742,7 @@ def history():
                dl.accepted_at, dl.delivered_at, dl.cancelled_at, dl.cancel_reason,
                TIMESTAMPDIFF(MINUTE, dl.accepted_at, dl.delivered_at) AS minutes,
                s.name AS store_name, o.delivery_address,
+               {items} AS item_summary,
                dvr.driver_rating, dvr.driver_comment
         FROM delivery dl
         JOIN orders o ON o.order_id = dl.order_id
@@ -683,7 +751,7 @@ def history():
         WHERE dl.driver_id = %s AND dl.status IN ('delivered', 'cancelled')
         ORDER BY COALESCE(dl.delivered_at, dl.cancelled_at) DESC, dl.delivery_id DESC
         LIMIT 50
-        """,
+        """.format(items=ITEM_SUMMARY_SQL),
         (driver_id,),
     )
     return render_template("delivery/history.html", stats=stats, records=records)

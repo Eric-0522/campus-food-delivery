@@ -10,8 +10,8 @@
 --   第 1 層：member、store、coupon、driver
 --   第 2 層：member_address、menu_category
 --   第 3 層：menu_item、orders
---   第 4 層：order_detail、delivery、review
---   第 5 層：delivery_review
+--   第 4 層：delivery、review
+--   第 5 層：order_detail（參照 delivery）、delivery_review
 --
 -- 全組共同規則：
 --   * 主鍵 INT UNSIGNED AUTO_INCREMENT（order_detail 為複合主鍵）
@@ -32,8 +32,8 @@ SET time_zone = '+08:00';
 
 DROP TABLE IF EXISTS delivery_review;
 DROP TABLE IF EXISTS review;
-DROP TABLE IF EXISTS delivery;
 DROP TABLE IF EXISTS order_detail;
+DROP TABLE IF EXISTS delivery;
 DROP TABLE IF EXISTS orders;
 DROP TABLE IF EXISTS menu_item;
 DROP TABLE IF EXISTS menu_category;
@@ -293,36 +293,9 @@ CREATE TABLE orders (
 -- #####################################################################
 
 -- ---------------------------------------------------------------------
--- order_detail（訂單明細）— 組員 C
--- 弱實體：主鍵為（訂單編號, 明細序號）；line_no 不填時由 Trigger 自動編號
--- ---------------------------------------------------------------------
-CREATE TABLE order_detail (
-  order_id            INT UNSIGNED       NOT NULL           COMMENT '訂單編號',
-  line_no             SMALLINT UNSIGNED  NOT NULL DEFAULT 0 COMMENT '明細序號（每筆訂單從 1 開始；不填時自動編號）',
-  item_id             INT UNSIGNED       NOT NULL           COMMENT '品項編號；必須屬於訂單的店家',
-  item_name_snapshot  VARCHAR(100)       NOT NULL           COMMENT '品名快照',
-  unit_price          INT UNSIGNED       NOT NULL           COMMENT '單價快照',
-  quantity            INT UNSIGNED       NOT NULL           COMMENT '數量',
-  note                VARCHAR(200)       NULL               COMMENT '客製化備註',
-  prepared_quantity   INT UNSIGNED       NOT NULL DEFAULT 0 COMMENT '已出餐數量',
-  created_at          DATETIME           NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at          DATETIME           NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-
-  PRIMARY KEY (order_id, line_no),
-  KEY idx_detail_item (item_id),
-  CONSTRAINT fk_detail_order FOREIGN KEY (order_id) REFERENCES orders (order_id)
-    ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT fk_detail_item  FOREIGN KEY (item_id)  REFERENCES menu_item (item_id)
-    ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT chk_detail_line_no  CHECK (line_no > 0),
-  CONSTRAINT chk_detail_quantity CHECK (quantity > 0),
-  CONSTRAINT chk_detail_prepared CHECK (prepared_quantity <= quantity)
-) ENGINE = InnoDB COMMENT = '訂單明細';
-
--- ---------------------------------------------------------------------
 -- delivery（外送任務）— 組員 D
--- 一筆訂單可以有多個外送任務（取消後可重新派單），
--- 但同時最多只能有一個「未取消」的任務
+-- 一筆訂單可以有多個外送任務：店家把品項分給不同任務（拆單），
+-- 由不同外送員同時配送；外送員放棄時重新派單，舊任務留作紀錄
 -- ---------------------------------------------------------------------
 CREATE TABLE delivery (
   delivery_id    INT UNSIGNED  NOT NULL AUTO_INCREMENT COMMENT '外送任務編號',
@@ -337,15 +310,17 @@ CREATE TABLE delivery (
   cancel_reason  VARCHAR(255)  NULL                    COMMENT '取消原因',
   created_at     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  -- 實作用的輔助欄位（不在關聯綱目上）：
-  -- 未取消的任務 = order_id、已取消 = NULL；加 UNIQUE 後每筆訂單最多一個未取消任務
+  -- 實作用的輔助欄位（不在關聯綱目上）：未取消的任務 = order_id、已取消 = NULL
+  -- 拆單後一筆訂單可以同時有多個未取消的任務，所以是一般索引，不是 UNIQUE
   active_order_id INT UNSIGNED
     GENERATED ALWAYS AS (IF(status <> 'cancelled', order_id, NULL)) STORED,
 
   PRIMARY KEY (delivery_id),
   KEY idx_delivery_order (order_id),
   KEY idx_delivery_driver_status (driver_id, status),
-  UNIQUE KEY uk_one_active_delivery_per_order (active_order_id),
+  KEY idx_delivery_active_order (active_order_id),
+  -- 給 order_detail 的複合外鍵使用：保證明細只能分給「同一筆訂單」的任務
+  UNIQUE KEY uk_delivery_order_task (order_id, delivery_id),
   CONSTRAINT fk_delivery_order  FOREIGN KEY (order_id)  REFERENCES orders (order_id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT fk_delivery_driver FOREIGN KEY (driver_id) REFERENCES driver (driver_id)
@@ -380,6 +355,43 @@ CREATE TABLE review (
 -- #####################################################################
 -- 第 5 層
 -- #####################################################################
+
+-- ---------------------------------------------------------------------
+-- order_detail（訂單明細）— 組員 C
+-- 弱實體：主鍵為（訂單編號, 明細序號）；line_no 不填時由 Trigger 自動編號
+-- delivery_id：這一行由哪個外送任務配送（店家拆單派送）；尚未派送為 NULL
+-- 參照 delivery，所以建在 delivery 後面
+-- ---------------------------------------------------------------------
+CREATE TABLE order_detail (
+  order_id            INT UNSIGNED       NOT NULL           COMMENT '訂單編號',
+  line_no             SMALLINT UNSIGNED  NOT NULL DEFAULT 0 COMMENT '明細序號（每筆訂單從 1 開始；不填時自動編號）',
+  item_id             INT UNSIGNED       NOT NULL           COMMENT '品項編號；必須屬於訂單的店家',
+  item_name_snapshot  VARCHAR(100)       NOT NULL           COMMENT '品名快照',
+  unit_price          INT UNSIGNED       NOT NULL           COMMENT '單價快照',
+  quantity            INT UNSIGNED       NOT NULL           COMMENT '數量',
+  note                VARCHAR(200)       NULL               COMMENT '客製化備註',
+  prepared_quantity   INT UNSIGNED       NOT NULL DEFAULT 0 COMMENT '已出餐數量',
+  delivery_id         INT UNSIGNED       NULL DEFAULT NULL  COMMENT '外送任務編號；尚未派送為 NULL',
+  created_at          DATETIME           NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at          DATETIME           NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (order_id, line_no),
+  KEY idx_detail_item (item_id),
+  CONSTRAINT fk_detail_order FOREIGN KEY (order_id) REFERENCES orders (order_id)
+    ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_detail_item  FOREIGN KEY (item_id)  REFERENCES menu_item (item_id)
+    ON DELETE RESTRICT ON UPDATE RESTRICT,
+  -- 複合外鍵：明細只能分給同一筆訂單的外送任務
+  CONSTRAINT fk_detail_delivery FOREIGN KEY (order_id, delivery_id)
+    REFERENCES delivery (order_id, delivery_id)
+    ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT chk_detail_line_no  CHECK (line_no > 0),
+  CONSTRAINT chk_detail_quantity CHECK (quantity > 0),
+  CONSTRAINT chk_detail_prepared CHECK (prepared_quantity <= quantity),
+  -- 全部出餐後才能分配給外送任務
+  CONSTRAINT chk_detail_assigned_prepared
+    CHECK (delivery_id IS NULL OR prepared_quantity = quantity)
+) ENGINE = InnoDB COMMENT = '訂單明細';
 
 -- ---------------------------------------------------------------------
 -- delivery_review（外送評價）— 組員 E
