@@ -259,7 +259,7 @@ button.menu-item:hover, button.menu-item:focus-visible { border-color: var(--pri
 
 /* 訂單列表與內容 */
 .order-table td { vertical-align: top; }
-.order-id-cell { white-space: nowrap; }
+.order-id-cell, .order-table .badge, .order-table .btn { white-space: nowrap; }
 .order-items { min-width: 180px; }
 .order-meta { max-width: 460px; }
 .order-progress { font-weight: 400; margin-left: 8px; }
@@ -268,6 +268,11 @@ button.menu-item:hover, button.menu-item:focus-visible { border-color: var(--pri
 .prep-actions { display: flex; gap: 6px; flex-wrap: nowrap; }
 .prep-actions .btn { min-width: 40px; }
 .btn:disabled { opacity: .4; cursor: not-allowed; }
+.dispatch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; align-items: start; }
+.dispatch-grid .card p { margin: 0 0 8px; }
+.dispatch-line { display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 6px 0; border-bottom: 1px dashed var(--border); }
+.dispatch-line.is-waiting { color: var(--muted); }
+.dispatch-card .btn { width: 100%; margin: 12px 0 8px; }
 .order-bottom { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 20px; align-items: start; }
 .reject-card .btn-danger { width: 100%; }
 

@@ -71,7 +71,21 @@
           </div>
         </td>
         <td class="num" data-label="金額">{{ money(o.total_amount) }}</td>
-        <td data-label="外送">{{ "—" if o.status == "cancelled" else DELIVERY_STATUSES[o.delivery_status] }}</td>
+        <td class="order-tasks" data-label="外送">
+          {% for t in o.tasks %}
+            <div>{% if o.tasks|length > 1 %}<span class="muted">#{{ t.delivery_id }}</span> {% endif %}{{ DELIVERY_STATUSES[t.status] }}</div>
+          {% endfor %}
+          {% set ready = o.undispatched|selectattr("done")|list|length if o.can_dispatch else 0 %}
+          {% if o.status == "cancelled" %}
+            {% if not o.tasks %}—{% endif %}
+          {% elif ready %}
+            <div class="warn-text">{{ ready }} 項可派送</div>
+          {% elif o.undispatched and o.tasks %}
+            <div class="small muted">{{ o.undispatched|length }} 項未派送</div>
+          {% elif not o.tasks %}
+            尚未派送
+          {% endif %}
+        </td>
         <td class="order-action">
           {% if tab == "active" %}
             <a class="btn btn-small" href="{{ detail_url }}">出餐</a>

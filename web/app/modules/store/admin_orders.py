@@ -1,24 +1,29 @@
-"""店家後台：訂單、出餐與拒單 — 組員 B
+"""店家後台：訂單、出餐、派送與拒單 — 組員 B
 
   /stores/admin/orders                                    訂單列表（?tab=active|completed|cancelled&page=）
   /stores/admin/orders/<id>                               訂單內容與出餐
   /stores/admin/orders/<id>/lines/<line_no>/prepared POST 已出餐數量 +1／−1／全部出餐（action=add|remove|all）
+  /stores/admin/orders/<id>/dispatch                 POST 派送勾選的餐點（line_no 可以有多個）
   /stores/admin/orders/<id>/reject                   POST 拒單
 
 規則（與組員 C、D 的分工）：
   - 顧客送出的訂單一律視為已接單。pending、confirmed 都算「進行中」，包含還沒付款的
     （貨到付款要送達才付款）。店家不會把訂單改成 confirmed，只能拒單。
   - 已出餐數量（order_detail.prepared_quantity）只能在 0～數量之間；
-    訂單已完成或已取消就不能再改；已經有外送任務（未取消）之後只能加、不能減。
-  - 每次出餐數量有變動，都會呼叫訂單模組的 check_prepared(order_id)，
-    由 C 判斷是否已全部出餐、要不要建立外送任務。
+    訂單已完成或已取消就不能再改；已經派送的餐點不能再減少。
+  - 派送由店家決定：勾選已出齊的餐點，建立一個外送任務。一筆訂單可以分成多個任務（拆單），
+    但同一行明細只屬於一個任務。建立任務與檢查由訂單模組（組員 C）的
+    assign_delivery_lines 負責，這裡只處理店家身分與表單。
   - 拒單只能在每個品項的已出餐數量都是 0、而且還沒有外送任務時。
     拒單會把訂單改成 cancelled；還沒付款的，付款狀態一起改成 cancelled；
     已付款的付款狀態不動，退款交給訂單模組處理。
 """
+import re
+
 from flask import abort, current_app, flash, redirect, render_template, request, url_for
 
 from app import db
+from app.modules.order.services import OrderError, assign_delivery_lines
 
 from . import bp
 from .admin import _store_id, store_required
@@ -38,9 +43,8 @@ PAYMENT_METHODS = {"cash_on_delivery": "貨到付款", "credit_card": "信用卡
                    "line_pay": "LINE Pay", "mobile_payment": "行動支付"}
 PAYMENT_STATUSES = {"pending": "未付款", "success": "已付款",
                     "failed": "付款失敗", "cancelled": "付款已取消"}
-# 只會查到「未取消」的外送任務（delivery.active_order_id）；沒有任務時是 None
-DELIVERY_STATUSES = {None: "尚未派單", "pending": "等外送員接單", "accepted": "外送員已接單",
-                     "picked_up": "配送中", "delivered": "已送達"}
+DELIVERY_STATUSES = {"pending": "等外送員接單", "accepted": "外送員已接單",
+                     "picked_up": "配送中", "delivered": "已送達", "cancelled": "外送員已放棄"}
 
 
 @bp.context_processor
@@ -51,6 +55,68 @@ def _order_labels():
         "PAYMENT_STATUSES": PAYMENT_STATUSES,
         "DELIVERY_STATUSES": DELIVERY_STATUSES,
     }
+
+
+# ---------------------------------------------------------------------
+# 外送任務
+# ---------------------------------------------------------------------
+
+def _split_ready():
+    """資料庫是否已套用拆單更新（order/split_delivery.sql，增加 order_detail.delivery_id）。
+
+    還沒套用時只能看、不能派送；套用後不用改程式就會開放。
+    """
+    return db.query_one("SHOW COLUMNS FROM order_detail LIKE 'delivery_id'") is not None
+
+
+def _attach_deliveries(orders, split_ready):
+    """替每筆訂單加上 lines（明細）與 tasks（外送任務，可能有多個）。
+
+    每行明細再加上 task（負責的外送任務，還沒派送是 None）與 done（是否已出齊）；
+    訂單加上 undispatched（還沒派送的明細）與 can_dispatch（訂單和付款狀態能不能派送）。
+    """
+    if not orders:
+        return
+    order_ids = [o["order_id"] for o in orders]
+    by_id = {o["order_id"]: o for o in orders}
+    for order in orders:
+        order["lines"], order["tasks"] = [], []
+
+    for task in db.query(
+        """
+        SELECT dl.delivery_id, dl.order_id, dl.status, dr.name AS driver_name
+        FROM delivery dl
+        LEFT JOIN driver dr ON dr.driver_id = dl.driver_id
+        WHERE dl.order_id IN %s
+        ORDER BY dl.delivery_id
+        """,
+        (order_ids,),
+    ):
+        task["lines"] = []
+        by_id[task["order_id"]]["tasks"].append(task)
+
+    for line in db.query("SELECT * FROM order_detail WHERE order_id IN %s ORDER BY order_id, line_no",
+                         (order_ids,)):
+        order = by_id[line["order_id"]]
+        if split_ready:
+            line["task"] = next((t for t in order["tasks"]
+                                 if t["delivery_id"] == line["delivery_id"]), None)
+        else:
+            # 舊資料表一筆訂單最多一個未取消的任務，整筆訂單都由它負責
+            line["task"] = next((t for t in order["tasks"] if t["status"] != "cancelled"), None)
+        if line["task"]:
+            line["task"]["lines"].append(line)
+        line["done"] = line["prepared_quantity"] == line["quantity"]
+        order["lines"].append(line)
+
+    for order in orders:
+        # 放棄的任務在重新派單後不再負責任何餐點，不用顯示
+        order["tasks"] = [t for t in order["tasks"] if t["status"] != "cancelled" or t["lines"]]
+        order["undispatched"] = [l for l in order["lines"] if l["task"] is None]
+        # 規則與 assign_delivery_lines 相同，這裡只決定畫面；真正派送時 C 會在交易裡再檢查一次
+        order["can_dispatch"] = split_ready and order["status"] == "confirmed" and (
+            order["payment_status"] == "success"
+            or (order["payment_method"] == "cash_on_delivery" and order["payment_status"] == "pending"))
 
 
 # ---------------------------------------------------------------------
@@ -88,13 +154,11 @@ def admin_orders():
                SUM(d.quantity)                            AS total_quantity,
                SUM(d.prepared_quantity)                   AS prepared_quantity,
                GROUP_CONCAT(CONCAT(d.item_name_snapshot, ' ×', d.quantity)
-                            ORDER BY d.line_no SEPARATOR '、') AS item_summary,
-               dl.status AS delivery_status
+                            ORDER BY d.line_no SEPARATOR '、') AS item_summary
         FROM orders o
-        JOIN order_detail d   ON d.order_id = o.order_id
-        LEFT JOIN delivery dl ON dl.active_order_id = o.order_id
+        JOIN order_detail d ON d.order_id = o.order_id
         WHERE o.store_id = %s AND o.status IN (%s, %s)
-        GROUP BY o.order_id, dl.delivery_id
+        GROUP BY o.order_id
         ORDER BY CASE WHEN %s = 1 THEN o.created_at END ASC,
                  CASE WHEN %s = 1 THEN o.order_id END ASC,
                  o.created_at DESC, o.order_id DESC
@@ -105,6 +169,7 @@ def admin_orders():
     )
     for o in orders:
         o["total_amount"] = o["item_subtotal"] - o["discount_amount"] + o["delivery_fee"]
+    _attach_deliveries(orders, _split_ready())
 
     return render_template("store/admin/orders.html", orders=orders, counts=counts,
                            tab=tab, tabs=ORDER_TABS, page=page, pages=pages)
@@ -115,15 +180,13 @@ def admin_orders():
 # ---------------------------------------------------------------------
 
 def _own_order(order_id):
-    """目前店家自己的訂單（含未取消的外送任務狀態）；不是自己的或不存在就 404。"""
+    """目前店家自己的訂單；不是自己的或不存在就 404。"""
     order = db.query_one(
         """
-        SELECT o.order_id, o.status, o.created_at, o.completed_at, o.cancelled_at,
-               o.payment_method, o.payment_status, o.discount_amount, o.delivery_fee,
-               dl.status AS delivery_status
-        FROM orders o
-        LEFT JOIN delivery dl ON dl.active_order_id = o.order_id
-        WHERE o.order_id = %s AND o.store_id = %s
+        SELECT order_id, status, created_at, completed_at, cancelled_at,
+               payment_method, payment_status, discount_amount, delivery_fee
+        FROM orders
+        WHERE order_id = %s AND store_id = %s
         """,
         (order_id, _store_id()),
     )
@@ -136,33 +199,33 @@ def _own_order(order_id):
 @store_required
 def admin_order_detail(order_id):
     order = _own_order(order_id)
-    lines = db.query(
-        """
-        SELECT line_no, item_name_snapshot, unit_price, quantity, note, prepared_quantity
-        FROM order_detail
-        WHERE order_id = %s
-        ORDER BY line_no
-        """,
-        (order_id,),
-    )
+    split_ready = _split_ready()
+    _attach_deliveries([order], split_ready)
+    lines = order["lines"]
     subtotal = sum(l["unit_price"] * l["quantity"] for l in lines)
     total_quantity = sum(l["quantity"] for l in lines)
     prepared = sum(l["prepared_quantity"] for l in lines)
 
     is_active = order["status"] in ACTIVE_STATUSES
-    has_delivery = order["delivery_status"] is not None
     reject_block = None
     if is_active:
         if prepared > 0:
             reject_block = "已經開始出餐，不能拒單。"
-        elif has_delivery:
+        elif order["tasks"]:
             reject_block = "已經派出外送任務，不能拒單。"
 
+    dispatch_block = None
+    if not split_ready:
+        dispatch_block = "資料庫還沒套用拆單更新（order/split_delivery.sql），目前不能派送。"
+    elif not order["can_dispatch"]:
+        dispatch_block = "顧客還沒完成付款，付款後才能派送。可以先出餐。"
+
     return render_template(
-        "store/admin/order_detail.html", order=order, lines=lines,
+        "store/admin/order_detail.html", order=order, lines=lines, tasks=order["tasks"],
+        undispatched=order["undispatched"], dispatch_block=dispatch_block,
         subtotal=subtotal, total=subtotal - order["discount_amount"] + order["delivery_fee"],
         total_quantity=total_quantity, prepared=prepared,
-        is_active=is_active, can_decrease=is_active and not has_delivery,
+        is_active=is_active,
         can_reject=is_active and reject_block is None, reject_block=reject_block,
     )
 
@@ -180,9 +243,16 @@ def _lock_order(cur, order_id):
 
 def _has_delivery(cur, order_id):
     """有沒有未取消的外送任務。FOR SHARE 會擋住交易進行中別人新增任務。"""
-    cur.execute("SELECT delivery_id FROM delivery WHERE active_order_id = %s FOR SHARE",
-                (order_id,))
+    cur.execute("SELECT delivery_id FROM delivery "
+                "WHERE order_id = %s AND status <> 'cancelled' LIMIT 1 FOR SHARE", (order_id,))
     return cur.fetchone() is not None
+
+
+def _is_dispatched(cur, line):
+    """這行明細是否已經派送；資料庫還沒套用拆單更新時，訂單有外送任務就算整筆都派送了。"""
+    if "delivery_id" in line:
+        return line["delivery_id"] is not None
+    return _has_delivery(cur, line["order_id"])
 
 
 PREPARED_UPDATES = {
@@ -210,22 +280,23 @@ def admin_order_prepared(order_id, line_no):
 
     with db.transaction() as cur:
         order = _lock_order(cur, order_id)
-        cur.execute("SELECT item_name_snapshot AS name, quantity FROM order_detail "
+        cur.execute("SELECT * FROM order_detail "
                     "WHERE order_id = %s AND line_no = %s FOR UPDATE", (order_id, line_no))
         line = cur.fetchone()
         if line is None:
             abort(404)
+        name = line["item_name_snapshot"]
 
         if order["status"] not in ACTIVE_STATUSES:
             flash("這筆訂單已完成或已取消，不能再修改出餐數量", "warning")
             return redirect(detail_url)
-        if action == "remove" and _has_delivery(cur, order_id):
-            flash("已經派出外送任務，已出餐數量不能再減少", "warning")
+        if action == "remove" and _is_dispatched(cur, line):
+            flash(f"「{name}」已經派送，已出餐數量不能再減少", "warning")
             return redirect(detail_url)
 
         cur.execute(sql, (order_id, line_no))
         if cur.rowcount == 0:
-            flash(unchanged_message.format(name=line["name"]), "warning")
+            flash(unchanged_message.format(name=name), "warning")
             return redirect(detail_url)
 
         cur.execute("SELECT prepared_quantity FROM order_detail "
@@ -238,29 +309,44 @@ def admin_order_prepared(order_id, line_no):
     if all_done:
         flash("這筆訂單的餐點已全部出餐", "success")
     else:
-        flash(f"「{line['name']}」已出餐 {prepared}／{line['quantity']} 份", "success")
-    _notify_prepared(order_id)
+        flash(f"「{name}」已出餐 {prepared}／{line['quantity']} 份", "success")
     return redirect(detail_url)
 
 
-def _notify_prepared(order_id):
-    """出餐數量變動後通知訂單模組（組員 C），由 C 判斷是否全部出餐、要不要建立外送任務。
+# ---------------------------------------------------------------------
+# 派送（拆單）
+# ---------------------------------------------------------------------
 
-    約定：order 模組的 routes.py 提供 check_prepared(order_id)，沒有回傳值；
-    每次出餐數量有變動就會呼叫一次，所以要能重複呼叫（已經有外送任務就不要再建立）。
-    C 還沒寫好時直接略過，出餐功能照常可以用。
-    """
+@bp.route("/admin/orders/<int:order_id>/dispatch", methods=["POST"])
+@store_required
+def admin_order_dispatch(order_id):
+    """把勾選的餐點交給一個新的外送任務；沒勾到的留著，之後可以再派送一次。"""
+    _own_order(order_id)
+    detail_url = url_for("store.admin_order_detail", order_id=order_id)
+
+    values = request.form.getlist("line_no")
+    if not all(re.fullmatch(r"[0-9]{1,5}", v) for v in values):
+        abort(400)
+    if not values:
+        flash("請先勾選要派送的餐點", "warning")
+        return redirect(detail_url)
+    if not _split_ready():
+        flash("資料庫還沒套用拆單更新，目前不能派送", "warning")
+        return redirect(detail_url)
+
     try:
-        from app.modules.order.routes import check_prepared
-    except ImportError:
-        current_app.logger.info("order.routes 尚未提供 check_prepared，略過出餐通知")
-        return
-    try:
-        check_prepared(order_id)
-    except Exception:
-        # 出餐數量已經存好，通知失敗不影響店家；留下紀錄給 C 查
-        current_app.logger.exception("check_prepared(%s) 發生錯誤", order_id)
-        flash("出餐數量已更新，但通知外送派單時發生錯誤，請聯絡平台", "warning")
+        # OrderError 要離開交易區塊才處理，讓做到一半的資料一起還原
+        with db.transaction() as cur:
+            delivery_id = assign_delivery_lines(
+                cur, order_id=order_id, store_id=_store_id(), line_nos=[int(v) for v in values])
+    except OrderError as exc:
+        flash(f"沒有派送：{exc}", "warning")
+    except db.DatabaseError:
+        current_app.logger.exception("訂單 %s 派送失敗", order_id)
+        flash("派送失敗，請重新確認後再試一次", "danger")
+    else:
+        flash(f"已派送 {len(values)} 項餐點，外送任務 #{delivery_id} 正在等外送員接單", "success")
+    return redirect(detail_url)
 
 
 # ---------------------------------------------------------------------
