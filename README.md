@@ -93,7 +93,7 @@ campus-food-delivery/
 ├── docker-compose.yml        三個服務：db（MySQL）、web（Flask）、phpmyadmin
 ├── db/
 │   ├── init/                 第一次建立資料庫時自動依序執行
-│   │   ├── 01_schema.sql       建立 12 張資料表
+│   │   ├── 01_schema.sql       建立 13 張資料表
 │   │   ├── 02_objects.sql      View、Trigger、Stored Procedure
 │   │   └── 03_seed.sql         測試用假資料
 │   └── queries/
@@ -126,7 +126,7 @@ campus-food-delivery/
 | 組員 | 資料夾 | 網址開頭 | 資料表 |
 |---|---|---|---|
 | A | `web/app/modules/member/` | `/member` | member、member_address |
-| B | `web/app/modules/store/` | `/stores` | store、menu_category、menu_item |
+| B | `web/app/modules/store/` | `/stores` | store、category、menu_category、menu_item |
 | C | `web/app/modules/order/` | `/orders` | orders、order_detail |
 | D | `web/app/modules/delivery/` | `/delivery` | driver、delivery |
 | E | `web/app/modules/review/` | `/reviews` | review、delivery_review、coupon |

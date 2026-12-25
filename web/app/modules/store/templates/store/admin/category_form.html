@@ -8,7 +8,9 @@
 <h1>{{ '編輯分類' if is_edit else '新增分類' }}</h1>
 {% include "store/_errors.html" %}
 
-<form class="form" method="post" novalidate>
+{# 改名後分類編號會改變，連點兩下時第二次會變成 404，所以送出後先停用按鈕 #}
+<form class="form" method="post" novalidate
+      onsubmit="var b = this.querySelector('button'); b.disabled = true; setTimeout(function () { b.disabled = false; }, 3000);">
   {% include "store/_csrf.html" %}
   <label for="name">分類名稱</label>
   <input id="name" name="name" value="{{ form.name }}" maxlength="30" required autofocus

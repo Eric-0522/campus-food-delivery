@@ -16,6 +16,9 @@
   /stores/admin/items/<id>/edit                   編輯品項
   /stores/admin/items/<id>/status            POST 供應中／今日售完／下架（下架取代刪除）
 
+店家與分類是 M:N：分類名稱存在 category（全平台共用），店家使用哪些分類、排序與是否顯示
+存在 menu_category。網址裡的分類 <id> 是 category_id，查詢時一定要搭配 store_id。
+
 訂單與出餐見 admin_orders.py；評價與營收統計見 admin_reports.py。
 """
 import re
@@ -64,9 +67,14 @@ def _store_id():
 
 
 def _own_category(category_id):
-    """取得目前店家自己的分類；不是自己的或不存在就回傳 404。"""
+    """取得目前店家有使用的分類；沒有使用或不存在就回傳 404。"""
     row = db.query_one(
-        "SELECT * FROM menu_category WHERE category_id = %s AND store_id = %s",
+        """
+        SELECT c.category_id, c.name, mc.sort_order, mc.is_visible
+        FROM menu_category mc
+        JOIN category c ON c.category_id = mc.category_id
+        WHERE mc.category_id = %s AND mc.store_id = %s
+        """,
         (category_id, _store_id()),
     )
     if row is None:
@@ -75,14 +83,9 @@ def _own_category(category_id):
 
 
 def _own_item(item_id):
-    """取得目前店家自己的品項（品項要經過分類才知道屬於哪家店）。"""
+    """取得目前店家自己的品項；不是自己的或不存在就回傳 404。"""
     row = db.query_one(
-        """
-        SELECT i.*
-        FROM menu_item i
-        JOIN menu_category c ON c.category_id = i.category_id
-        WHERE i.item_id = %s AND c.store_id = %s
-        """,
+        "SELECT * FROM menu_item WHERE item_id = %s AND store_id = %s",
         (item_id, _store_id()),
     )
     if row is None:
@@ -92,8 +95,13 @@ def _own_item(item_id):
 
 def _own_categories():
     return db.query(
-        "SELECT category_id, name, is_visible FROM menu_category "
-        "WHERE store_id = %s ORDER BY sort_order, category_id",
+        """
+        SELECT c.category_id, c.name, mc.sort_order, mc.is_visible
+        FROM menu_category mc
+        JOIN category c ON c.category_id = mc.category_id
+        WHERE mc.store_id = %s
+        ORDER BY mc.sort_order, c.category_id
+        """,
         (_store_id(),),
     )
 
@@ -138,15 +146,15 @@ def admin_dashboard():
     phone = db.query_one("SELECT phone FROM store WHERE store_id = %s", (store_id,))["phone"]
     menu = db.query_one(
         """
-        SELECT COUNT(DISTINCT c.category_id)                               AS categories,
-               COUNT(DISTINCT CASE WHEN c.is_visible THEN c.category_id END) AS visible_categories,
+        SELECT COUNT(DISTINCT mc.category_id)                              AS categories,
+               COUNT(DISTINCT CASE WHEN mc.is_visible THEN mc.category_id END) AS visible_categories,
                COALESCE(SUM(i.status = 'available'), 0)                   AS available,
                COALESCE(SUM(i.status = 'sold_out'), 0)                    AS sold_out,
                COALESCE(SUM(i.status = 'hidden'), 0)                      AS hidden,
-               COALESCE(SUM(c.is_visible AND i.status = 'available'), 0)  AS orderable
-        FROM menu_category c
-        LEFT JOIN menu_item i ON i.category_id = c.category_id
-        WHERE c.store_id = %s
+               COALESCE(SUM(mc.is_visible AND i.status = 'available'), 0) AS orderable
+        FROM menu_category mc
+        LEFT JOIN menu_item i ON i.store_id = mc.store_id AND i.category_id = mc.category_id
+        WHERE mc.store_id = %s
         """,
         (store_id,),
     )
@@ -313,21 +321,15 @@ def admin_password():
 @bp.route("/admin/menu")
 @store_required
 def admin_menu():
-    store_id = _store_id()
-    categories = db.query(
-        "SELECT category_id, name, sort_order, is_visible FROM menu_category "
-        "WHERE store_id = %s ORDER BY sort_order, category_id",
-        (store_id,),
-    )
+    categories = _own_categories()
     items = db.query(
         """
-        SELECT i.item_id, i.category_id, i.name, i.description, i.price, i.status, i.sort_order
-        FROM menu_item i
-        JOIN menu_category c ON c.category_id = i.category_id
-        WHERE c.store_id = %s
-        ORDER BY i.status = 'hidden', i.sort_order, i.item_id
+        SELECT item_id, category_id, name, description, price, status, sort_order
+        FROM menu_item
+        WHERE store_id = %s
+        ORDER BY status = 'hidden', sort_order, item_id
         """,
-        (store_id,),
+        (_store_id(),),
     )
     by_category = {c["category_id"]: [] for c in categories}
     for item in items:
@@ -342,11 +344,58 @@ def _validate_category(form, errors, category_id=0):
     check_text(errors, form["name"], 30, "分類名稱", required=True)
     sort_order = parse_int(errors, form["sort_order"] or "0", "排序", 0, 9999)
     if not errors and db.query_one(
-        "SELECT 1 FROM menu_category WHERE store_id = %s AND name = %s AND category_id <> %s",
+        """
+        SELECT 1
+        FROM menu_category mc
+        JOIN category c ON c.category_id = mc.category_id
+        WHERE mc.store_id = %s AND c.name = %s AND c.category_id <> %s
+        """,
         (_store_id(), form["name"], category_id),
     ):
         errors.append("已經有同名的分類")
     return sort_order
+
+
+def _shared_category_id(cur, name):
+    """取得這個名稱的共用分類編號，還沒有就新增。
+
+    用一個 SQL 完成「找不到才新增」，兩家店同時新增同名分類時也只會有一筆；
+    這筆分類會鎖定到交易結束，不會在使用前被別的交易刪掉。
+    """
+    cur.execute(
+        "INSERT INTO category (name) VALUES (%s) "
+        "ON DUPLICATE KEY UPDATE category_id = LAST_INSERT_ID(category_id)",
+        (name,),
+    )
+    return cur.lastrowid
+
+
+def _rename_category(cur, store_id, old_id, name):
+    """把店家的分類換成另一個名稱，回傳新的分類編號。
+
+    分類由多家店共用，直接改 category.name 會連別家店的菜單一起改掉，
+    所以改成使用新名稱的分類，再把自己的品項移過去。
+    """
+    new_id = _shared_category_id(cur, name)
+    cur.execute(
+        """
+        INSERT INTO menu_category (store_id, category_id, sort_order, is_visible, created_at)
+        SELECT store_id, %s, sort_order, is_visible, created_at
+        FROM menu_category WHERE store_id = %s AND category_id = %s
+        """,
+        (new_id, store_id, old_id),
+    )
+    cur.execute("UPDATE menu_item SET category_id = %s WHERE store_id = %s AND category_id = %s",
+                (new_id, store_id, old_id))
+    cur.execute("DELETE FROM menu_category WHERE store_id = %s AND category_id = %s",
+                (store_id, old_id))
+    # 沒有任何店家使用的舊名稱就清掉
+    cur.execute(
+        "DELETE FROM category WHERE category_id = %s "
+        "AND NOT EXISTS (SELECT 1 FROM menu_category WHERE category_id = %s)",
+        (old_id, old_id),
+    )
+    return new_id
 
 
 @bp.route("/admin/categories/new", methods=["GET", "POST"])
@@ -360,11 +409,13 @@ def admin_category_new():
         sort_order = _validate_category(form, errors)
         if not errors:
             try:
-                category_id = db.execute(
-                    "INSERT INTO menu_category (store_id, name, sort_order, is_visible) "
-                    "VALUES (%s, %s, %s, %s)",
-                    (store_id, form["name"], sort_order, is_visible),
-                )
+                with db.transaction() as cur:
+                    category_id = _shared_category_id(cur, form["name"])
+                    cur.execute(
+                        "INSERT INTO menu_category (store_id, category_id, sort_order, is_visible) "
+                        "VALUES (%s, %s, %s, %s)",
+                        (store_id, category_id, sort_order, is_visible),
+                    )
             except db.DatabaseError as e:
                 errors.append(db.error_message(e))
             else:
@@ -396,16 +447,20 @@ def admin_category_edit(category_id):
         sort_order = _validate_category(form, errors, category_id)
         if not errors:
             try:
-                db.execute(
-                    "UPDATE menu_category SET name = %s, sort_order = %s, is_visible = %s "
-                    "WHERE category_id = %s AND store_id = %s",
-                    (form["name"], sort_order, is_visible, category_id, _store_id()),
-                )
+                with db.transaction() as cur:
+                    new_id = category_id
+                    if form["name"] != category["name"]:
+                        new_id = _rename_category(cur, _store_id(), category_id, form["name"])
+                    cur.execute(
+                        "UPDATE menu_category SET sort_order = %s, is_visible = %s "
+                        "WHERE category_id = %s AND store_id = %s",
+                        (sort_order, is_visible, new_id, _store_id()),
+                    )
             except db.DatabaseError as e:
                 errors.append(db.error_message(e))
             else:
                 flash("分類已更新", "success")
-                return redirect(url_for("store.admin_menu", _anchor=f"category-{category_id}"))
+                return redirect(url_for("store.admin_menu", _anchor=f"category-{new_id}"))
 
     return render_template("store/admin/category_form.html", form=form, errors=errors,
                            is_visible=is_visible, category_id=category_id)
@@ -447,8 +502,9 @@ def _validate_item(form, errors, categories, item_id=0):
         errors.append("請選擇供應狀態")
 
     if not errors and db.query_one(
-        "SELECT 1 FROM menu_item WHERE category_id = %s AND name = %s AND item_id <> %s",
-        (category_id, form["name"], item_id),
+        "SELECT 1 FROM menu_item "
+        "WHERE store_id = %s AND category_id = %s AND name = %s AND item_id <> %s",
+        (_store_id(), category_id, form["name"], item_id),
     ):
         errors.append("這個分類已經有同名的品項")
     return {"category_id": category_id, "price": price, "sort_order": sort_order}
@@ -471,12 +527,13 @@ def admin_item_new():
                 db.execute(
                     """
                     INSERT INTO menu_item
-                      (category_id, name, description, price, image_url, status, sort_order)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                      (store_id, category_id, name, description, price, image_url, status,
+                       sort_order)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     """,
-                    (values["category_id"], form["name"], form["description"] or None,
-                     values["price"], form["image_url"] or None, form["status"],
-                     values["sort_order"]),
+                    (_store_id(), values["category_id"], form["name"],
+                     form["description"] or None, values["price"], form["image_url"] or None,
+                     form["status"], values["sort_order"]),
                 )
             except db.DatabaseError as e:
                 errors.append(db.error_message(e))
@@ -490,8 +547,9 @@ def admin_item_new():
         if category_id not in own_ids:
             category_id = categories[0]["category_id"]
         next_sort = db.query_one(
-            "SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM menu_item WHERE category_id = %s",
-            (category_id,),
+            "SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM menu_item "
+            "WHERE store_id = %s AND category_id = %s",
+            (_store_id(), category_id),
         )["n"]
         form = {f: "" for f in ITEM_FIELDS}
         form.update(category_id=str(category_id), sort_order=str(next_sort), status="available")
