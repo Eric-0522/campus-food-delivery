@@ -52,8 +52,8 @@ def quote(cur, store_id, items):
     lines = []
     for line in items:
         cur.execute("""SELECT i.name,i.price FROM menu_item i
-            JOIN menu_category c ON c.category_id=i.category_id
-            WHERE i.item_id=%s AND c.store_id=%s AND c.is_visible=1
+            JOIN menu_category c ON c.store_id=i.store_id AND c.category_id=i.category_id
+            WHERE i.item_id=%s AND i.store_id=%s AND c.is_visible=1
             AND i.status='available' FOR UPDATE""", (line["item_id"], store_id))
         row = cur.fetchone()
         if not row:
