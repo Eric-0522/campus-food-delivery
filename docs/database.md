@@ -2,15 +2,16 @@
 
 依據全組最終版的 [關聯綱目](關聯綱目.drawio.html) 與 [ERD](校園美食外送平台ERD.drawio.html) 實作。建表 SQL 在 [`db/init/`](../db/init/)。
 
-## 資料表（12 張）
+## 資料表（13 張）
 
 | 資料表 | 中文 | 負責人 | 主鍵 | 外鍵 |
 |---|---|---|---|---|
 | `member` | 會員 | A | member_id | — |
 | `member_address` | 會員地址 | A | address_id | member_id |
 | `store` | 店家 | B | store_id | — |
-| `menu_category` | 菜單分類 | B | category_id | store_id |
-| `menu_item` | 餐點品項 | B | item_id | category_id |
+| `category` | 分類（全平台共用） | B | category_id | — |
+| `menu_category` | 店家的菜單分類（M:N 中間表） | B | **(store_id, category_id)** | store_id、category_id |
+| `menu_item` | 餐點品項 | B | item_id | (store_id, category_id) → `menu_category` |
 | `orders` | 訂單（含付款） | C | order_id | member_id、store_id、coupon_id |
 | `order_detail` | 訂單明細 | C | **(order_id, line_no)** | order_id、item_id、(order_id, delivery_id) |
 | `driver` | 外送員 | D | driver_id | — |
@@ -34,6 +35,7 @@
 | 設計 | 說明 |
 |---|---|
 | 一筆訂單只屬於一家店 | `orders.store_id`；明細的品項必須屬於該店（Trigger 檢查） |
+| 店家與分類是 M:N | 分類名稱存在 `category`，全平台共用；`menu_category` 記錄哪家店使用哪些分類，排序與是否顯示各店分開設定。品項另外存 `store_id`，因為分類共用後只靠分類查不出是哪家店 |
 | 付款併入訂單 | 付款與訂單 1 對 1，付款欄位放在 `orders`：`payment_id`、`payment_method`、`payment_status`、`transaction_no`、`payment_created_at`、`payment_updated_at`、`finished_at` |
 | 訂單明細是弱實體 | 主鍵（`order_id`, `line_no`）；新增時 `line_no` 不填，Trigger 會自動接續編號 |
 | 快照 | 下單時把收件人、地址、外送費複製到 `orders`，品名、單價複製到 `order_detail`，之後主檔修改不影響舊訂單 |

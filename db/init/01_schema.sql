@@ -1,5 +1,5 @@
 -- =====================================================================
--- 校園美食外送平台 — 建立資料表（12 張）
+-- 校園美食外送平台 — 建立資料表（13 張）
 -- 依據：docs/關聯綱目.drawio.html（全組最終版）
 -- 資料庫：MySQL 8.0
 --
@@ -7,7 +7,7 @@
 -- 修改後要重建資料庫才會生效：docker compose down -v && docker compose up
 --
 -- 建表順序（外鍵參照的表一定先建立）：
---   第 1 層：member、store、coupon、driver
+--   第 1 層：member、store、category、coupon、driver
 --   第 2 層：member_address、menu_category
 --   第 3 層：menu_item、orders
 --   第 4 層：delivery、review
@@ -37,6 +37,7 @@ DROP TABLE IF EXISTS delivery;
 DROP TABLE IF EXISTS orders;
 DROP TABLE IF EXISTS menu_item;
 DROP TABLE IF EXISTS menu_category;
+DROP TABLE IF EXISTS category;
 DROP TABLE IF EXISTS member_address;
 DROP TABLE IF EXISTS driver;
 DROP TABLE IF EXISTS coupon;
@@ -106,6 +107,22 @@ CREATE TABLE store (
   CONSTRAINT chk_store_hours CHECK (open_time <> close_time),
   CONSTRAINT chk_store_prep  CHECK (prep_minutes BETWEEN 1 AND 120)
 ) ENGINE = InnoDB COMMENT = '店家';
+
+-- ---------------------------------------------------------------------
+-- category（分類）— 組員 B
+-- 全平台共用的分類名稱；哪家店使用哪些分類記在 menu_category
+-- 名稱用 utf8mb4_bin 比對：完全相同才算同一個分類（預設的排序規則會把不同的 emoji 當成相同）
+-- ---------------------------------------------------------------------
+CREATE TABLE category (
+  category_id  INT UNSIGNED       NOT NULL AUTO_INCREMENT COMMENT '分類編號',
+  name         VARCHAR(30)        CHARACTER SET utf8mb4 COLLATE utf8mb4_bin
+                                  NOT NULL                COMMENT '分類名稱',
+  created_at   DATETIME           NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at   DATETIME           NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (category_id),
+  UNIQUE KEY uk_category_name (name)
+) ENGINE = InnoDB COMMENT = '分類（全平台共用）';
 
 -- ---------------------------------------------------------------------
 -- coupon（優惠券）— 組員 E
@@ -186,22 +203,24 @@ CREATE TABLE member_address (
 ) ENGINE = InnoDB COMMENT = '會員地址';
 
 -- ---------------------------------------------------------------------
--- menu_category（菜單分類）— 組員 B
+-- menu_category（店家的菜單分類）— 組員 B
+-- store 與 category 的 M:N 中間表：一家店有多個分類，一個分類可被多家店使用
+-- 排序、是否顯示放在這裡，所以每家店各自設定，不會互相影響
 -- ---------------------------------------------------------------------
 CREATE TABLE menu_category (
-  category_id  INT UNSIGNED       NOT NULL AUTO_INCREMENT COMMENT '分類編號',
   store_id     INT UNSIGNED       NOT NULL                COMMENT '店家編號',
-  name         VARCHAR(30)        NOT NULL                COMMENT '分類名稱',
+  category_id  INT UNSIGNED       NOT NULL                COMMENT '分類編號',
   sort_order   SMALLINT UNSIGNED  NOT NULL DEFAULT 0      COMMENT '排序，小的在前',
   is_visible   BOOLEAN            NOT NULL DEFAULT TRUE   COMMENT '是否顯示',
   created_at   DATETIME           NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at   DATETIME           NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
-  PRIMARY KEY (category_id),
-  UNIQUE KEY uk_category_store_name (store_id, name),
-  CONSTRAINT fk_category_store FOREIGN KEY (store_id) REFERENCES store (store_id)
+  PRIMARY KEY (store_id, category_id),
+  CONSTRAINT fk_menu_category_store    FOREIGN KEY (store_id)    REFERENCES store (store_id)
+    ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_menu_category_category FOREIGN KEY (category_id) REFERENCES category (category_id)
     ON DELETE RESTRICT ON UPDATE RESTRICT
-) ENGINE = InnoDB COMMENT = '菜單分類';
+) ENGINE = InnoDB COMMENT = '店家的菜單分類（M:N）';
 
 
 -- #####################################################################
@@ -210,10 +229,12 @@ CREATE TABLE menu_category (
 
 -- ---------------------------------------------------------------------
 -- menu_item（餐點品項）— 組員 B
--- 不存 store_id：品項 → 分類 → 店家
+-- 分類由多家店共用，只靠 category_id 查不出是哪家店的品項，所以要存 store_id
+-- 複合外鍵指向 menu_category：品項只能放在自己店家有使用的分類
 -- ---------------------------------------------------------------------
 CREATE TABLE menu_item (
   item_id      INT UNSIGNED       NOT NULL AUTO_INCREMENT COMMENT '品項編號',
+  store_id     INT UNSIGNED       NOT NULL                COMMENT '店家編號',
   category_id  INT UNSIGNED       NOT NULL                COMMENT '分類編號',
   name         VARCHAR(50)        NOT NULL                COMMENT '品名',
   description  VARCHAR(255)       NULL                    COMMENT '描述',
@@ -226,8 +247,9 @@ CREATE TABLE menu_item (
   updated_at   DATETIME           NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
   PRIMARY KEY (item_id),
-  UNIQUE KEY uk_item_category_name (category_id, name),
-  CONSTRAINT fk_item_category FOREIGN KEY (category_id) REFERENCES menu_category (category_id)
+  UNIQUE KEY uk_item_category_name (store_id, category_id, name),
+  CONSTRAINT fk_item_menu_category FOREIGN KEY (store_id, category_id)
+    REFERENCES menu_category (store_id, category_id)
     ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT chk_item_price CHECK (price BETWEEN 1 AND 99999)
 ) ENGINE = InnoDB COMMENT = '餐點品項';

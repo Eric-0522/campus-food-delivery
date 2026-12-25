@@ -40,9 +40,6 @@
     <span>付款</span>
     <strong>{{ PAYMENT_METHODS[order.payment_method] }}・{{ PAYMENT_STATUSES[order.payment_status] }}</strong>
   </li>
-  {% if order.status != "cancelled" %}
-    <li><span>外送</span><strong>{{ DELIVERY_STATUSES[order.delivery_status] }}</strong></li>
-  {% endif %}
 </ul>
 
 <h2>
@@ -52,9 +49,6 @@
     {% if prepared == total_quantity %}<span class="badge badge-ok">已全部出餐</span>{% endif %}
   </span>
 </h2>
-{% if is_active and not can_decrease %}
-  <p class="small muted">已經派出外送任務，已出餐數量只能增加、不能減少。</p>
-{% endif %}
 
 <div class="table-wrap">
   <table class="table order-lines">
@@ -66,8 +60,7 @@
     </thead>
     <tbody>
       {% for line in lines %}
-      {% set done = line.prepared_quantity == line.quantity %}
-      <tr class="{{ 'line-done' if done }}">
+      <tr class="{{ 'line-done' if line.done }}">
         <td>
           <strong>{{ line.item_name_snapshot }}</strong>
           <div class="small muted">{{ money(line.unit_price) }}</div>
@@ -76,17 +69,18 @@
         <td class="num" data-label="數量">{{ line.quantity }}</td>
         <td class="num" data-label="已出餐">
           {{ line.prepared_quantity }}
-          {% if done %}<div><span class="badge badge-ok">已出齊</span></div>{% endif %}
+          {% if line.task %}<div><span class="badge badge-muted">已派送</span></div>
+          {% elif line.done %}<div><span class="badge badge-ok">已出齊</span></div>{% endif %}
         </td>
         {% if is_active %}
         <td>
           <div class="prep-actions">
             {{ prepared_button(order.order_id, line, "remove", "−1",
-                               can_decrease and line.prepared_quantity > 0,
+                               not line.task and line.prepared_quantity > 0,
                                line.item_name_snapshot ~ " 已出餐數量減 1") }}
-            {{ prepared_button(order.order_id, line, "add", "+1", not done,
+            {{ prepared_button(order.order_id, line, "add", "+1", not line.done,
                                line.item_name_snapshot ~ " 已出餐數量加 1") }}
-            {{ prepared_button(order.order_id, line, "all", "全部出餐", not done,
+            {{ prepared_button(order.order_id, line, "all", "全部出餐", not line.done,
                                line.item_name_snapshot ~ " 全部出餐") }}
           </div>
         </td>
@@ -96,6 +90,59 @@
     </tbody>
   </table>
 </div>
+
+{% if is_active or tasks %}
+<h2>外送</h2>
+<div class="dispatch-grid">
+  {% for t in tasks %}
+  <section class="card">
+    <div class="card-head">
+      <h3>外送任務 #{{ t.delivery_id }}</h3>
+      <span class="badge{{ {'delivered': ' badge-ok', 'cancelled': ' badge-muted'}.get(t.status, '') }}">
+        {{- DELIVERY_STATUSES[t.status] -}}
+      </span>
+    </div>
+    {% if t.driver_name %}<p class="small muted">外送員：{{ t.driver_name }}</p>{% endif %}
+    <ul>
+      {% for line in t.lines %}
+        <li>{{ line.item_name_snapshot }} ×{{ line.quantity }}
+          {%- if line.note %}<span class="small muted">（{{ line.note }}）</span>{% endif %}</li>
+      {% else %}
+        <li class="muted">{{ "已不負責任何餐點" if t.status == "cancelled" else "沒有餐點" }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+
+  {% if is_active and undispatched %}
+  <section class="card dispatch-card">
+    <div class="card-head"><h3>{{ "派送剩下的餐點" if undispatched|length < lines|length else "派送餐點" }}</h3></div>
+    {% if dispatch_block %}
+      <p class="small muted">{{ dispatch_block }}</p>
+    {% else %}
+    {% set ready = undispatched|selectattr("done")|list|length %}
+    <p class="small muted">勾選已出齊的餐點，交給一位外送員。沒勾選的可以之後再派送，由另一位外送員配送。</p>
+    <form id="dispatch-form" method="post" data-total="{{ undispatched|length }}"
+          action="{{ url_for('store.admin_order_dispatch', order_id=order.order_id) }}">
+      {% include "store/_csrf.html" %}
+      {# 剩下的餐點都出齊時先全部勾好，不拆單的話按一下就能派送 #}
+      {% for line in undispatched %}
+      <label class="checkbox dispatch-line{{ ' is-waiting' if not line.done }}">
+        <input type="checkbox" name="line_no" value="{{ line.line_no }}"
+               {%- if not line.done %} disabled{% elif ready == undispatched|length %} checked{% endif %}>
+        <span>{{ line.item_name_snapshot }} ×{{ line.quantity }}
+          {%- if line.note %}<span class="small muted">（{{ line.note }}）</span>{% endif %}
+          {%- if not line.done %}<span class="small muted">　已出餐 {{ line.prepared_quantity }}／{{ line.quantity }}，還不能派送</span>{% endif %}</span>
+      </label>
+      {% endfor %}
+      <button class="btn" type="submit"{% if not ready %} disabled{% endif %}>派送勾選的餐點</button>
+      <p class="small muted">派送後不能收回，這些餐點的已出餐數量也不能再減少。</p>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endif %}
 
 <div class="order-bottom">
   <section class="card order-amount">
@@ -125,4 +172,23 @@
   </section>
   {% endif %}
 </div>
+
+<script>
+  // 派送：沒有全部勾選就是拆單，先確認一次；送出後暫時停用按鈕，避免連點兩下
+  (function () {
+    var form = document.getElementById("dispatch-form");
+    if (!form) return;
+    form.addEventListener("submit", function (event) {
+      var picked = form.querySelectorAll("input[name=line_no]:checked").length;
+      var left = Number(form.dataset.total) - picked;
+      if (picked && left && !confirm("還有 " + left + " 項餐點沒有一起派送，這筆訂單會分成多個外送任務。確定嗎？")) {
+        event.preventDefault();
+        return;
+      }
+      var button = form.querySelector("button");
+      button.disabled = true;
+      setTimeout(function () { button.disabled = false; }, 3000);
+    });
+  })();
+</script>
 {% endblock %}

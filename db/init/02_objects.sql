@@ -95,14 +95,15 @@ WHERE s.status = 'active';
 CREATE VIEW v_menu AS
 SELECT
   s.store_id, s.name AS store_name,
-  c.category_id, c.name AS category_name, c.sort_order AS category_sort,
+  c.category_id, c.name AS category_name, mc.sort_order AS category_sort,
   i.item_id, i.name AS item_name, i.description, i.price, i.image_url,
   i.status AS item_status, i.sort_order AS item_sort
 FROM store s
-JOIN menu_category c ON c.store_id    = s.store_id
-JOIN menu_item     i ON i.category_id = c.category_id
+JOIN menu_category mc ON mc.store_id   = s.store_id
+JOIN category      c  ON c.category_id = mc.category_id
+JOIN menu_item     i  ON i.store_id    = mc.store_id AND i.category_id = mc.category_id
 WHERE s.status = 'active'
-  AND c.is_visible = TRUE
+  AND mc.is_visible = TRUE
   AND i.status <> 'hidden';
 
 -- 訂單金額總覽（C）：總金額不存在 orders 裡，用明細即時計算
@@ -188,7 +189,7 @@ BEGIN
   END IF;
 END$$
 
--- C：檢查「品項屬於訂單的店家」（品項要經過 menu_category 才知道是哪家店）
+-- C：檢查「品項屬於訂單的店家」
 CREATE PROCEDURE sp_check_item_store(
   IN p_order_id INT UNSIGNED,
   IN p_item_id  INT UNSIGNED
@@ -199,10 +200,7 @@ BEGIN
 
   SELECT store_id INTO v_order_store FROM orders WHERE order_id = p_order_id;
 
-  SELECT c.store_id INTO v_item_store
-    FROM menu_item i
-    JOIN menu_category c ON c.category_id = i.category_id
-   WHERE i.item_id = p_item_id;
+  SELECT store_id INTO v_item_store FROM menu_item WHERE item_id = p_item_id;
 
   IF v_order_store <> v_item_store THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '品項不屬於這筆訂單的店家';

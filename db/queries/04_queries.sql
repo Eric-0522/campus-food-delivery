@@ -106,8 +106,7 @@ FROM (
   FROM order_detail d
   JOIN orders o        ON o.order_id    = d.order_id AND o.status = 'completed'
   JOIN menu_item i     ON i.item_id     = d.item_id
-  JOIN menu_category c ON c.category_id = i.category_id
-  JOIN store s         ON s.store_id    = c.store_id
+  JOIN store s         ON s.store_id    = i.store_id
   GROUP BY s.store_id, s.name, i.item_id, i.name
 ) ranked
 WHERE ranking <= 3

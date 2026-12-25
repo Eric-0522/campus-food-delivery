@@ -8,7 +8,7 @@
 --   店家登入帳號：電話，例如 0223630001
 -- 日期用 NOW() 往前推算，不論哪天建立資料庫，「最近 30 天」等查詢都有結果
 --
--- 資料量：會員 12、地址 15、店家 4、分類 8、品項 16、優惠券 4、
+-- 資料量：會員 12、地址 15、店家 4、分類 7、店家的菜單分類 8、品項 16、優惠券 4、
 --         外送員 4、訂單 9、明細 16、外送任務 9、店家評價 3、外送評價 3
 -- =====================================================================
 
@@ -26,6 +26,7 @@ TRUNCATE TABLE order_detail;
 TRUNCATE TABLE orders;
 TRUNCATE TABLE menu_item;
 TRUNCATE TABLE menu_category;
+TRUNCATE TABLE category;
 TRUNCATE TABLE member_address;
 TRUNCATE TABLE driver;
 TRUNCATE TABLE coupon;
@@ -91,29 +92,33 @@ VALUES
   (3, '午後茶飲',   '現煮茶飲、鮮奶茶',          'drink',  '0912000003', @pw, '臺北市', '大安區', '大學路 100 號 活動中心 1F', TRUE,  '09:00', '22:00',  50, 15, 5),
   (4, '宵夜鹽酥雞', '讀書到半夜的好夥伴',        'snack',  '0223630004', @pw, '臺北市', '大安區', '新生南路三段 12 號',        FALSE, '17:00', '01:00', 100, 30, 20);
 
-INSERT INTO menu_category (category_id, store_id, name, sort_order) VALUES
-  (1, 1, '主餐', 1), (2, 1, '湯品', 2),
-  (3, 2, '麵食', 1), (4, 2, '小菜', 2),
-  (5, 3, '茶類', 1), (6, 3, '奶茶', 2),
-  (7, 4, '炸物', 1), (8, 4, '飲料', 2);
+-- 分類由全平台共用；店家 3、4 都使用「茶類」（分類 5），示範 M:N
+INSERT INTO category (category_id, name) VALUES
+  (1, '主餐'), (2, '湯品'), (3, '麵食'), (4, '小菜'), (5, '茶類'), (6, '奶茶'), (7, '炸物');
 
-INSERT INTO menu_item (item_id, category_id, name, description, price, status, sort_order) VALUES
-  ( 1, 1, '雞腿便當',   '附三樣配菜',   100, 'available', 1),
-  ( 2, 1, '排骨便當',   '附三樣配菜',    95, 'available', 2),
-  ( 3, 1, '素食便當',   '蛋奶素',        85, 'available', 3),
-  ( 4, 2, '味噌湯',     NULL,            20, 'available', 1),
-  ( 5, 3, '紅燒牛肉麵', NULL,           150, 'available', 1),
-  ( 6, 3, '番茄牛肉麵', NULL,           160, 'available', 2),
-  ( 7, 4, '燙青菜',     NULL,            40, 'available', 1),
-  ( 8, 4, '滷蛋',       NULL,            15, 'available', 2),
-  ( 9, 5, '四季春',     NULL,            35, 'sold_out',  1),
-  (10, 5, '紅茶',       NULL,            30, 'available', 2),
-  (11, 6, '珍珠奶茶',   NULL,            55, 'available', 1),
-  (12, 6, '鮮奶茶',     '使用小農鮮乳',  60, 'available', 2),
-  (13, 7, '鹽酥雞',     NULL,            70, 'available', 1),
-  (14, 7, '甜不辣',     NULL,            45, 'available', 2),
-  (15, 8, '冬瓜茶',     NULL,            25, 'available', 1),
-  (16, 7, '地瓜球',     '季節限定',      40, 'hidden',    3);
+INSERT INTO menu_category (store_id, category_id, sort_order) VALUES
+  (1, 1, 1), (1, 2, 2),
+  (2, 3, 1), (2, 4, 2),
+  (3, 5, 1), (3, 6, 2),
+  (4, 7, 1), (4, 5, 2);
+
+INSERT INTO menu_item (item_id, store_id, category_id, name, description, price, status, sort_order) VALUES
+  ( 1, 1, 1, '雞腿便當',   '附三樣配菜',   100, 'available', 1),
+  ( 2, 1, 1, '排骨便當',   '附三樣配菜',    95, 'available', 2),
+  ( 3, 1, 1, '素食便當',   '蛋奶素',        85, 'available', 3),
+  ( 4, 1, 2, '味噌湯',     NULL,            20, 'available', 1),
+  ( 5, 2, 3, '紅燒牛肉麵', NULL,           150, 'available', 1),
+  ( 6, 2, 3, '番茄牛肉麵', NULL,           160, 'available', 2),
+  ( 7, 2, 4, '燙青菜',     NULL,            40, 'available', 1),
+  ( 8, 2, 4, '滷蛋',       NULL,            15, 'available', 2),
+  ( 9, 3, 5, '四季春',     NULL,            35, 'sold_out',  1),
+  (10, 3, 5, '紅茶',       NULL,            30, 'available', 2),
+  (11, 3, 6, '珍珠奶茶',   NULL,            55, 'available', 1),
+  (12, 3, 6, '鮮奶茶',     '使用小農鮮乳',  60, 'available', 2),
+  (13, 4, 7, '鹽酥雞',     NULL,            70, 'available', 1),
+  (14, 4, 7, '甜不辣',     NULL,            45, 'available', 2),
+  (15, 4, 5, '冬瓜茶',     NULL,            25, 'available', 1),
+  (16, 4, 7, '地瓜球',     '季節限定',      40, 'hidden',    3);
 
 
 -- #####################################################################
